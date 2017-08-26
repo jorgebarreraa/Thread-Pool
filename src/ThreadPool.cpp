@@ -1,10 +1,5 @@
-//
-// Created by wolverindev on 03.05.17.
-//
-
 #include "../include/ThreadPool.h"
 #include <unistd.h>
-#include <iostream>
 #include <algorithm>
 
 using namespace std;
@@ -33,59 +28,101 @@ namespace threads {
 
     ThreadPool::~ThreadPool() noexcept {
         this->running = false;
-        pthread_mutex_lock(&threadLock);
-        auto joinTimeout = timespec{0, 1000};
-        for(auto it = this->threads.begin(); it != this->threads.end(); it++)
-            pthread_timedjoin_np(*it, nullptr, &joinTimeout);
-        pthread_mutex_unlock(&threadLock);
+        threadLock.execute([&](){
+            for(auto it = this->threads.begin(); it != this->threads.end(); it++){
+                it->cancel().join();
+            }
+        });
     }
 
     void ThreadPool::inizalisizeThreads() {
         this->running = true;
-        pthread_mutex_lock(&threadLock);
-        while(threads.size() < this->minThreads){
-            pthread_t handle;
-            pthread_create(&handle, nullptr, ThreadPool::threadExecutor, this);
-            pthread_detach(handle);
-            threads.push_back(std::move(handle));
-        }
-        pthread_mutex_unlock(&threadLock);
+        threadLock.execute([&](){
+            while(threads.size() < this->minThreads){
+                auto thread = spawnNewThread();
+                threads.push_back(thread);
+                thread.execute().name("Thread#" + to_string(threads.size()));
+            }
+        });
+    }
+
+    Thread ThreadPool::spawnNewThread(){
+        return Thread(THREAD_EXECUTE_LATER | THREAD_DETACHED | THREAD_SAVE_OPERATIONS, [&](){
+            this->threadExecutor();
+        });
     }
 
     void ThreadPool::threadExecutor() {
-        if(!this) return;
-        bool handledTask = false;
         while(this->running){
-            if(pthread_mutex_trylock(&this->taskLock) != 0){
-                usleep(250);
+            pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr);
+            if(taskLock.tryLock() != 0){
+                pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, nullptr);
+                usleep(10);
                 continue;
             }
-            if(handledTask) currentlyHandling--;
 
             if(this->left.empty()){
-                pthread_mutex_unlock(&this->taskLock);
+                taskLock.unlock();
+                pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, nullptr);
                 usleep(50);
                 continue;
             }
 
-            auto& task = this->left.front();
+            auto task = std::move(this->left.front());
             this->left.pop_front();
             currentlyHandling++;
-            pthread_mutex_unlock(&this->taskLock);
+            taskLock.unlock();
 
             try {
+                pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, nullptr);
                 task(); //Execute task
-            }catch(...){
-                std::cerr << "Cant run function!" << std::endl;
+            } catch(const std::exception& ex){
+                currentlyHandling--;
+                std::cerr << "ThreadPool >> Having an exception while executing a task. (What: " << ex.what() << ")" << std::endl;
+            }  catch(const __cxxabiv1::__forced_unwind& e){
+                currentlyHandling--;
+                this->threadDied();
+                throw;
+            } catch (...){
+                currentlyHandling--;
+                std::cerr << "ThreadPool >> Having an unknown exception while executing a task" << std::endl;
             }
-            handledTask = true;
+            currentlyHandling--;
         }
     }
 
+    void ThreadPool::threadDied() {
+        if(!this->running) return;
+        pthread_t pthread = pthread_self();
+        Thread threadHandle = nullptr;
+
+        this->threadLock.lock();
+        for(auto& elm : this->threads)
+            if(elm == pthread) threadHandle = elm;
+        if((bool) threadHandle) this->threads.erase(std::find(threads.begin(), threads.end(), threadHandle));
+        this->threadLock.unlock();
+
+        if(!threadHandle) {
+            std::cerr << "Thread died without a handle!" << std::endl;
+            return;
+        }
+
+        string name = threadHandle.name();
+        Thread([&, name](){
+        //std::cout << "Thread: " << name << " died! Spawning new one" << std::endl;
+
+        auto thread = spawnNewThread();
+        this->threadLock.lock();
+        this->threads.push_back(thread);
+        this->threadLock.unlock();
+        thread.execute().name(name + "#");
+        }).detach();
+    }
+
     bool ThreadPool::execute(std::function<void()> fn) {
-        pthread_mutex_lock(&this->taskLock);
-        this->left.push_back(std::move(fn));
-        pthread_mutex_unlock(&this->taskLock);
+        taskLock.lock();
+        left.push_back(fn);
+        taskLock.unlock();
         return true;
     }
 
@@ -99,16 +136,16 @@ namespace threads {
 
         timespec currentTime;
         while(true){
-            pthread_mutex_lock(&this->taskLock);
+            taskLock.lock();
             if(this->left.empty() && this->currentlyHandling == 0){
-                pthread_mutex_unlock(&this->taskLock);
+                taskLock.unlock();
                 if(delay){
                     clock_gettime(CLOCK_REALTIME, &currentTime);
                     *delay = currentTime - startTime;
                 }
                 return true;
             }
-            pthread_mutex_unlock(&this->taskLock);
+            taskLock.unlock();
 
             if(timeout){
                 clock_gettime(CLOCK_REALTIME, &currentTime);
@@ -183,11 +220,12 @@ namespace threads {
         rTask->task = task;
 
         rTask->taskExecutor = [&, rTask](){
-            if(rTask->canceled){
+            if(rTask->canceled || !this->running){
                 rTask->executing = false;
                 delete rTask;
                 return;
             }
+            if(!rTask->executing) return;
 
             bool removeTaskAndDelete = false;
             try {
@@ -199,9 +237,13 @@ namespace threads {
                         removeTaskAndDelete = true;
                     }
                 }
-                if(rTask->minRate.tv_sec == 0 && rTask->minRate.tv_nsec == 0){ //Directly executing
-                    clock_gettime(CLOCK_REALTIME, &rTask->lastExecution);
-                    pool->execute(rTask->taskExecutor);
+                if(!removeTaskAndDelete){
+                    if(rTask->minRate.tv_sec == 0 && rTask->minRate.tv_nsec == 0){ //Directly executing
+                        clock_gettime(CLOCK_REALTIME, &rTask->lastExecution);
+                        rTask->executing = true;
+                        pool->execute(rTask->taskExecutor);
+                        return;
+                    }
                 }
             }catch(std::exception& ex){
                 std::cerr << "Cant run repeating task (" << ex.what() << ")" << std::endl;

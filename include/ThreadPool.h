@@ -2,7 +2,9 @@
 // Created by wolverindev on 03.05.17.
 //
 
-#include <pthread.h>
+#include "Thread.h"
+#include "Mutex.h"
+#include "Synchronized.h"
 #include <functional>
 #include <vector>
 #include <deque>
@@ -26,27 +28,23 @@ namespace threads {
              */
             bool waitFor(const timespec* timeout = nullptr, timespec* delay = nullptr);
         private:
-            static void* threadExecutor(void* pool){
-                ThreadPool* tpool = (ThreadPool*) pool;
-                if(!tpool) return nullptr;
-
-                tpool->threadExecutor();
-                return nullptr;
-            }
-
             void inizalisizeThreads();
+            Thread spawnNewThread();
             void threadExecutor();
+
+            void threadDied();
+
             int minThreads;
             int maxThreads;
-            int runningThreads;
+            int runningThreads = 0;
             bool running;
 
-            pthread_mutex_t taskLock = PTHREAD_MUTEX_INITIALIZER;
+            Mutex taskLock;
             std::deque<std::function<void()>> left;
-            int currentlyHandling = 0;
+            Synchronized<int> currentlyHandling = 0;
 
-            pthread_mutex_t threadLock = PTHREAD_MUTEX_INITIALIZER;
-            std::vector<pthread_t> threads;
+            Mutex threadLock;
+            std::vector<Thread> threads;
     };
 
     struct RepeatingTask {
@@ -61,13 +59,14 @@ namespace threads {
         timespec minRate;
         std::function<void()> taskExecutor;
     };
+
     class RepeatingTaskPool {
         public:
             RepeatingTaskPool(int numThreads) noexcept;
             ~RepeatingTaskPool() noexcept;
 
             bool execute(std::string name, std::function<void()> task, int amount, timespec minRate);
-            bool execute(std::string name, std::function<void()> task, int amount = -1,const timespec* minRate = nullptr);
+            bool execute(std::string name, std::function<void()> task, int amount = -1, const timespec* minRate = nullptr);
             bool cancelTask(std::string name);
 
             std::vector<RepeatingTask*> getTasks();

@@ -6,7 +6,7 @@ add_definitions(-D_GLIBCXX_USE_CXX11_ABI=0)
 
 set(TEST main.cpp)
 set(SOURCES src/ThreadPool.cpp)
-set(HEADERS include/ThreadPool.h)
+set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h)
 
 # Create shared library
 add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
@@ -18,3 +18,5 @@ install(FILES ${HEADERS} DESTINATION include/${PROJECT_NAME})
 #Create test
 add_executable(${PROJECT_NAME}Test ${TEST} ${HEADERS} ${SOURCES})
 target_link_libraries(${PROJECT_NAME}Test pthread)
+
+#cmake . -DCMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0
