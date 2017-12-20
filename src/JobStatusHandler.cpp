@@ -2,7 +2,7 @@
 // Created by wolverindev on 29.06.17.
 //
 
-#include "JobStatusHandler.h"
+#include "../include/future/JobStatusHandler.h"
 #include <cassert>
 
 using namespace WolverinDEV;

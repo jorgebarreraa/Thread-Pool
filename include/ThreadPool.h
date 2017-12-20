@@ -2,14 +2,19 @@
 // Created by wolverindev on 03.05.17.
 //
 
+#pragma once
+
+
 #include "Thread.h"
 #include "Mutex.h"
 #include "Synchronized.h"
 #include <functional>
 #include <vector>
 #include <deque>
+#include <condition_variable>
 
 namespace threads {
+    typedef std::function<void()> ThreadPoolTask;
     class ThreadPool {
         public:
             ThreadPool(int numThreads) noexcept;
@@ -39,8 +44,9 @@ namespace threads {
             int runningThreads = 0;
             bool running;
 
-            Mutex taskLock;
-            std::deque<std::function<void()>> left;
+            std::mutex taskLock;
+            std::condition_variable taskCond;
+            std::deque<ThreadPoolTask> tasks;
             Synchronized<int> currentlyHandling = 0;
 
             Mutex threadLock;
@@ -48,7 +54,7 @@ namespace threads {
     };
 
     struct RepeatingTask {
-        std::string name;
+        std::string name = "";
         std::function<void()> task;
         int amount = -1;
         int runsLeft = -1;
@@ -56,7 +62,7 @@ namespace threads {
         timespec lastExecution = {0, 0};
         bool executing = false;
 
-        timespec minRate;
+        timespec minRate = {};
         std::function<void()> taskExecutor;
     };
 

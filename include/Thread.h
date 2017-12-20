@@ -6,6 +6,7 @@
 #include <cassert>
 #include <mutex>
 #include <iostream>
+#include <zconf.h>
 
 
 #define THREAD_EXECUTE_LATER    0b00000001
@@ -32,7 +33,7 @@ namespace threads {
 
             pthread_t pthread(){ return _pthread; }
 
-            void start(std::shared_ptr<ThreadImplBase> selfPtr){
+            void start(const std::shared_ptr<ThreadImplBase> &selfPtr){
                 assert(selfPtr.get() == this);
                 selfLock = selfPtr;
                 pthread_create(&_pthread, nullptr, threadInvoke, this);
@@ -59,20 +60,27 @@ namespace threads {
             int state(){
                 return _state;
             }
+
+            bool operator==(const ThreadImplBase& ref){
+                return ref._pthread == this->_pthread;
+            }
         private:
             static void* threadInvoke(void* ptr){
-                ThreadImplBase* base = (ThreadImplBase*) ptr;
+                auto base = (ThreadImplBase*) ptr;
                 try {
                     base->_state = ThreadState::RUNNING;
                     base->run();
                     base->_state = ThreadState::STOPPED;
+                    base->returnState = 0;
                     base->selfLock = nullptr;
                 }catch(const __cxxabiv1::__forced_unwind&){
                     base->_state = ThreadState::STOPPED;
+                    base->returnState = 1;
                     base->selfLock = nullptr;
                     throw;
                 } catch(...){
                     base->_state = ThreadState::STOPPED;
+                    base->returnState = 2;
                     base->selfLock = nullptr;
                     throw;
                 }
@@ -84,7 +92,8 @@ namespace threads {
             std::shared_ptr<ThreadImplBase> selfLock;
 
             pthread_t _pthread = 0;
-            int _state = ThreadState::STARTING;
+            uint8_t _state = ThreadState::STARTING;
+            uint8_t returnState;
             bool detached = false;
 
             virtual void run() = 0;
@@ -97,18 +106,20 @@ namespace threads {
 
             TypeHolder function;
         private:
-            virtual void run() override {
+            void run() override {
                 function();
             }
     };
 
     class Thread {
         public:
+            //static Thread current();
+
             Thread() = delete;
 
             Thread(nullptr_t) : routine(nullptr) {}
 
-            Thread(Thread& ref) : routine(ref.routine) { }
+            Thread(Thread& ref) : routine(ref.routine), implPtr(ref.routine.get()) { }
 
             Thread(const Thread& ref) : routine(ref.routine) { }
 
@@ -117,6 +128,7 @@ namespace threads {
             template<typename Callable, typename... Args>
             explicit Thread(int optionMask, Callable&& fn, Args&&... args) : routine(nullptr) {
                 routine = _M_make_routine(optionMask, std::__bind_simple(std::forward<Callable>(fn), std::forward<Args>(args)...));
+                implPtr = routine.get();
                 if(!(routine->optionMask & THREAD_EXECUTE_LATER)) routine->start(routine);
             }
 
@@ -142,6 +154,7 @@ namespace threads {
             }
 
             int join(const struct timespec *timeout = nullptr){
+                while(routine->_state == ThreadState::STARTING) usleep(100); //Sould just take a little moment
                 if(!(routine->optionMask & THREAD_SAVE_OPERATIONS)) assert(routine->_state == ThreadState::RUNNING);
                 else if(routine->_state != ThreadState::RUNNING) return -1;
 
@@ -161,12 +174,12 @@ namespace threads {
                 return std::string(buffer);
             }
 
-            Thread name(std::string name){
+            Thread name(const std::string &name){
                 pthread_setname_np(routine->pthread(), name.c_str());
                 return *this;
             }
 
-            threads::Thread operator=(const threads::Thread& other){
+            threads::Thread& operator=(const threads::Thread& other){
                 routine = other.routine;
                 return *this;
             }
@@ -184,11 +197,11 @@ namespace threads {
             }
 
             bool operator==(Thread t){
-                return routine == t.routine;
+                return routine.get() == t.routine.get();
             }
 
             bool operator==(const Thread& t) const {
-                return routine == t.routine;
+                return routine.get() == t.routine.get();
             }
         private:
             template<typename _Callable>
@@ -198,5 +211,6 @@ namespace threads {
             }
 
             std::shared_ptr<ThreadImplBase> routine;
+            ThreadImplBase* implPtr = nullptr;
     };
 }

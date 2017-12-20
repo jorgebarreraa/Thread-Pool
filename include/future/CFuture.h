@@ -13,11 +13,14 @@
     #include <pthread.h>
 #else
     #include <thread>
+#include <cstring>
+
 #endif
 
 #define FUTURE_TIMEOUT_
+#define EASY_DEBUG_SHARED_PTR
 
-namespace WolverinDEV {
+namespace future {
     inline timespec operator-(timespec& a, timespec& b){
         timespec out;
         if(a.tv_nsec < b.tv_nsec){
@@ -53,8 +56,8 @@ namespace WolverinDEV {
 
     template <typename Type>
     struct DefaultAllocator {
-        Type* operator()(const Type& ref){
-            return new Type(ref);
+        Type* operator()(Type&& ref){
+            return new Type(std::forward<Type&&>(ref));
         }
     };
 
@@ -66,76 +69,99 @@ namespace WolverinDEV {
             std::unique_ptr<T> object = nullptr;
             int state = FutureState::WORKING;
 
-            FutureHandleData(){ }
+            FutureHandleData(){}
 
-            ~FutureHandleData(){ }
+            ~FutureHandleData(){}
     };
 
     template <typename T, typename Deleter = std::default_delete<T>, typename Allocator = DefaultAllocator<T>>
     class Future {
         public:
-            static Future<T, Deleter, Allocator> fail(){
-                Future<T, Deleter, Allocator> instance;
-                instance.failed();
-                return instance;
+            Future(Future<T, Deleter, Allocator>& ref) : _data(ref._data) {
+#ifdef EASY_DEBUG_SHARED_PTR
+                __data = _data.get();
+#endif
             }
 
-            Future() noexcept : _data(new FutureHandleData<T>()) { }
+            Future(const Future<T, Deleter, Allocator>& ref) : _data(ref._data) {
+#ifdef EASY_DEBUG_SHARED_PTR
+                __data = _data.get();
+#endif
+            }
+            Future(Future<T, Deleter, Allocator>&& ref) : _data(ref._data) {
+#ifdef EASY_DEBUG_SHARED_PTR
+                __data = _data.get();
+#endif
+            }
+
+            Future() noexcept : _data(new FutureHandleData<T>()) {
+#ifdef EASY_DEBUG_SHARED_PTR
+                __data = _data.get();
+#endif
+            }
 
             Future(T object) noexcept : Future(Allocator()(object)){
+#ifdef EASY_DEBUG_SHARED_PTR
+                __data = _data.get();
+#endif
             }
 
             Future(T* object) noexcept : Future() {
                 this->done(object);
             }
 
-            Future(const Future& ref) : _data(ref._data) { }
-
-            Future(Future* ref) : _data(ref->_data) { }
-
             ~Future() { }
 
-            void done(T obj, Allocator allocator = Allocator()){
-                this->done(allocator(obj));
+            Future<T, Deleter, Allocator> operator=(Future<T, Deleter, Allocator>& ref){
+                _data = ref._data;
+#ifdef EASY_DEBUG_SHARED_PTR
+                __data = _data.get();
+#endif
+                return *this;
+            };
+
+            void done(T obj, Allocator allocator = Allocator()) const {
+                this->done(allocator(std::forward<T&&>(obj)));
             }
 
-            void done(T* ptr, Deleter deleter = Deleter()){
+            void done(T* ptr, Deleter deleter = Deleter()) const {
                 if(FutureState::isResponseAvariable(_data->state)){
                     if(ptr) deleter(ptr);
-                    throw InvalidFutureException("Alredy have a result!");
+                    throw InvalidFutureException("Already have a result!");
                 }
                 _data->object = std::unique_ptr<T>(ptr, deleter);
                 _data->state = FutureState::SUCCESS;
             }
 
-            void done(nullptr_t){
-                if(FutureState::isResponseAvariable(_data->state)) throw InvalidFutureException("Alredy have a result!");
+            void done(nullptr_t) const {
+                if(FutureState::isResponseAvariable(_data->state)) throw InvalidFutureException("Already have a result!");
                 _data->state = FutureState::SUCCESS;
             }
-            void failed(){
-                if(FutureState::isResponseAvariable(_data->state)) throw InvalidFutureException("Alredy have a result!");
+
+            void failed() const {
+                if(FutureState::isResponseAvariable(_data->state)) throw InvalidFutureException("Already have a result!");
                 _data->state = FutureState::FAILED;
             }
 
 
-            int getState(){
+            int getState() const {
                 return _data->state;
             }
 
-            bool isSuccess(){
+            bool isSuccess() const {
                 return _data->state == FutureState::SUCCESS;
             }
 
-            bool isFailed(){
+            bool isFailed() const {
                 return _data->state == FutureState::FAILED;
             }
 
-            bool isNull(){
+            bool isNull() const {
                 return get() == nullptr;
             }
 
 
-            bool wait(timespec timeout, uint32_t speed = 10){
+            bool wait(timespec timeout, uint32_t speed = 10) const {
                 return wait(&timeout, speed);
             }
 
@@ -144,7 +170,7 @@ namespace WolverinDEV {
              * @param speed  The speed for recheck status
              * @return
              */
-            bool wait(timespec* timeout = nullptr, uint32_t speed = 10){
+            bool wait(timespec* timeout = nullptr, uint32_t speed = 10) const {
                 timespec start, current;
                 if(timeout){
                     timespec_get(&start, TIME_UTC);
@@ -162,54 +188,54 @@ namespace WolverinDEV {
                 return false;
             }
 
-            T* get(){
+            T* get() const {
                 if(!FutureState::isResponseAvariable(_data->state)) throw InvalidFutureException("Still working (State: "+std::to_string(_data->state)+")");
                 if(_data->state == FutureState::FAILED) throw InvalidFutureException("Future failed! Cant get the result!");
                 return _data->object.get();
             }
 
-            T& getR(){
-                return *get();
-            }
-
-            T& getROr(T elm){
+            /**
+             * @param def Default return if failed or nullptr
+             * @return
+             */
+            T& getR(T def) const {
                 auto e = get();
-                if(e) return *e;
-                return elm;
+                if(e != nullptr) return *e;
+                return def;
             }
 
-            T* waitAndGet(timespec* timeout = nullptr, uint32_t speed = 10){
+            T* waitAndGet(timespec* timeout = nullptr, uint32_t speed = 10) const {
                 if(this->wait(timeout, speed)) return this->get();
                 return nullptr;
             }
 
-            void getSync(std::function<void(T*)> fn, timespec* timeout = nullptr, uint32_t speed = 10){
-                Future<T> copy = this; //Copy this to ceep the data when maybe the lvalue get deleted
+            void waitAndGet(std::function<void(T *)> fn, timespec *timeout = nullptr, uint32_t speed = 10) const {
+                Future<T> copy(*this); //Copy this to ceep the data when maybe the lvalue get deleted
                 if(copy.wait(timeout, speed))
                     fn(copy.get());
                 else
                     fn(nullptr);
             }
 
-            void getSyncR(std::function<void(T)> fn, T _default, timespec* timeout = nullptr, uint32_t speed = 10){
-                return getSync([fn, _default](T* obj){
-                    if(obj) fn(*obj);
+            void waitAndGetR(std::function<void(T)> fn, T _default, timespec *timeout = nullptr, uint32_t speed = 10) const {
+                return waitAndGet([fn, _default](T *obj) {
+                    if (obj) fn(*obj);
                     else fn(_default);
                 });
             }
 
-            void getSyncR(std::function<void(T&)> fn, T& _default, timespec* timeout = nullptr, uint32_t speed = 10){
-                return getSync([fn, _default](T* obj){
-                    if(obj) fn(*obj);
+            void waitAndGetR(std::function<void(T &)> fn, T &_default, timespec *timeout = nullptr, uint32_t speed = 10) const {
+                return waitAndGet([fn, _default](T *obj) {
+                    if (obj) fn(*obj);
                     else fn(_default);
                 });
             }
 
-            void get(std::function<void(T*)> fn, timespec* timeout = nullptr, uint32_t speed = 10){
+            void waitAndGetLater(std::function<void(T *)> fn, timespec *timeout = nullptr, uint32_t speed = 10) const {
 #ifdef  FUTURE_USE_PTHREAD
                 #error Not implemented yet!
 #else
-                Future<T> copy = this; //Copy this to ceep the data when maybe the lvalue get deleted
+                const Future<T, Deleter, Allocator> copy(*this); //Copy this to ceep the data when maybe the lvalue get deleted
                 std::thread([copy, fn, timeout, speed](){
                     if(copy.wait(timeout, speed))
                         fn(copy.get());
@@ -219,44 +245,65 @@ namespace WolverinDEV {
 #endif
             }
 
-            void getR(std::function<void(T&)> fn, T& _default, timespec* timeout = nullptr, uint32_t speed = 10){
-                get([fn, _default](T* obj){
-                    if(obj) fn(*obj);
+            void waitAndGetRLater(std::function<void(T &)> fn, T &_default, timespec *timeout = nullptr, uint32_t speed = 10) const {
+                waitAndGetLater([fn, _default](T *obj) {
+                    if (obj) fn(*obj);
                     else fn(_default);
                 });
             }
 
-            void getR(std::function<void(T)> fn, T _default, timespec* timeout = nullptr, uint32_t speed = 10){
-                get([fn, _default](T* obj){
-                    if(obj) fn(*obj);
+            void waitAndGetLater(std::function<void(T)> fn, T _default, timespec *timeout = nullptr, uint32_t speed = 10) const {
+                waitAndGetLater([fn, _default](T *obj) {
+                    if (obj) fn(*obj);
                     else fn(_default);
                 });
             }
 
-            operator T*(){
+            operator T*() const {
                 return get();
             }
 
-            operator T&(){
-                return getR();
+            operator T&() const {
+                return getR(NULL);
             }
         private:
             std::shared_ptr<FutureHandleData<T>>_data = nullptr;
+#ifdef EASY_DEBUG_SHARED_PTR
+            FutureHandleData<T>* __data = nullptr;
+#endif
     };
+
+    template <typename T>
+    Future<T> fail(){
+        Future<T> instance;
+        instance.failed();
+        return instance;
+    }
 
     class InvalidFutureException : public std::runtime_error {
         public:
-            InvalidFutureException(std::string message) : InvalidFutureException(message.c_str()){}
-            InvalidFutureException(const char* message) : runtime_error("unexpected state"), message(message){}
+            InvalidFutureException(std::string message) : InvalidFutureException(message.c_str(), message.length()){}
+            InvalidFutureException(const char* message, size_t length = -1) : runtime_error("unexpected state") {
+                if(length == -1) length = strlen(message);
+                this->message = (char*) malloc(length);
+                memcpy(this->message, message, length);
+
+                std::string fullMessage = std::string() + "Invalid future state! (" + message + ")";
+                this->whatMessage = (char*) malloc(fullMessage.length());
+                memcpy(this->whatMessage, fullMessage.c_str(), fullMessage.length());
+            }
+
+            ~InvalidFutureException(){
+                free(message);
+                free(whatMessage);
+            }
 
             virtual const char* what() const throw() {
-                std::stringstream ss;
-                ss << "Invalid future state! (";
-                ss << message << ")";
-                return ss.str().c_str();
+                return whatMessage;
             }
 
         private:
-            const char* message;
+            char* message;
+            char* whatMessage;
     };
 }
