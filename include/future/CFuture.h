@@ -161,30 +161,19 @@ namespace future {
             }
 
 
-            bool wait(timespec timeout, uint32_t speed = 10) const {
-                return wait(&timeout, speed);
-            }
-
             /**
              * @param timeout The wait timeout (when null then unlimited)
              * @param speed  The speed for recheck status
              * @return
              */
-            bool wait(timespec* timeout = nullptr, uint32_t speed = 10) const {
-                timespec start, current;
-                if(timeout){
-                    timespec_get(&start, TIME_UTC);
-                    timespec_get(&current, TIME_UTC);
-                }
-
+            bool wait(const std::chrono::time_point<std::chrono::system_clock>& timeout = std::chrono::time_point<std::chrono::system_clock>()) const {
                 if(_data->state != FutureState::WORKING)
                     return true;
                 do {
-                    usleep(speed);
                     if(_data->state != FutureState::WORKING)
                         return true;
-                    if(timeout) timespec_get(&current, TIME_UTC);
-                } while (timeout == nullptr || current - start < *timeout);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                } while (timeout.time_since_epoch().count() == 0 || timeout > std::chrono::system_clock::now());
                 return false;
             }
 

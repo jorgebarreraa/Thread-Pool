@@ -1,6 +1,10 @@
 #pragma once
 
-#include <pthread.h>
+#ifndef _WIN32
+    #include <pthread.h>
+#else
+    #include <windows.h>
+#endif
 #include <cxxabi.h>
 #include <memory>
 #include <cassert>
@@ -8,13 +12,17 @@
 #include <iostream>
 #include <zconf.h>
 
-
 #define THREAD_EXECUTE_LATER    0b00000001
 #define THREAD_DETACHED         0b00000010
 #define THREAD_SAVE_OPERATIONS  0b00000100
 
 
 namespace threads {
+#ifndef _WIN32
+    typedef pthread_t thread_id;
+#else
+    typedef DWORD thread_id;
+#endif
     namespace ThreadState {
         enum {
             STARTING,
@@ -31,31 +39,13 @@ namespace threads {
             ThreadImplBase(uint8_t opMask) : optionMask(opMask) {}
             ~ThreadImplBase(){ }
 
-            pthread_t pthread(){ return _pthread; }
+            thread_id native_handle(){ return _pthread; }
 
-            void start(const std::shared_ptr<ThreadImplBase> &selfPtr){
-                assert(selfPtr.get() == this);
-                selfLock = selfPtr;
-                pthread_create(&_pthread, nullptr, threadInvoke, this);
+            void start(const std::shared_ptr<ThreadImplBase> &selfPtr);
 
-                if(optionMask & THREAD_DETACHED) detach(selfPtr);
-            }
+            void detach(std::shared_ptr<ThreadImplBase> selfLock = nullptr);
 
-            void detach(std::shared_ptr<ThreadImplBase> selfLock = nullptr){
-                if(!selfLock) selfLock = this->selfLock;
-                assert(selfLock.get() == this);
-                assert(!detached);
-
-                detached = true;
-                pthread_detach(_pthread);
-            }
-
-            void cancel(std::shared_ptr<ThreadImplBase> selfLock = nullptr){
-                if(!selfLock) selfLock = this->selfLock;
-                assert(selfLock.get() == this);
-                if(state() != ThreadState::RUNNING) return;
-                pthread_cancel(_pthread);
-            }
+            void cancel(std::shared_ptr<ThreadImplBase> selfLock = nullptr);
 
             int state(){
                 return _state;
@@ -65,7 +55,11 @@ namespace threads {
                 return ref._pthread == this->_pthread;
             }
         private:
+#ifndef _WIN32
             static void* threadInvoke(void* ptr){
+#else
+            static DWORD threadInvoke(LPVOID ptr){
+#endif
                 auto base = (ThreadImplBase*) ptr;
                 try {
                     base->_state = ThreadState::RUNNING;
@@ -84,14 +78,22 @@ namespace threads {
                     base->selfLock = nullptr;
                     throw;
                 }
+
+#ifndef _WIN32
                 return nullptr;
+#else
+                return 0;
+#endif
             }
 
         private:
             uint8_t optionMask;
             std::shared_ptr<ThreadImplBase> selfLock;
 
-            pthread_t _pthread = 0;
+            thread_id _pthread = 0;
+#ifdef _WIN32
+            HANDLE threadHandle = nullptr;
+#endif
             uint8_t _state = ThreadState::STARTING;
             uint8_t returnState;
             bool detached = false;
@@ -153,31 +155,15 @@ namespace threads {
                 return *this;
             }
 
-            int join(const struct timespec *timeout = nullptr){
-                while(routine->_state == ThreadState::STARTING) usleep(100); //Sould just take a little moment
-                if(!(routine->optionMask & THREAD_SAVE_OPERATIONS)) assert(routine->_state == ThreadState::RUNNING);
-                else if(routine->_state != ThreadState::RUNNING) return -1;
-
-                if(timeout)
-                    return pthread_timedjoin_np(routine->pthread(), nullptr, timeout);
-                else
-                    return pthread_join(routine->pthread(), nullptr);
-            }
+            int join(const std::chrono::time_point<std::chrono::system_clock>& = std::chrono::time_point<std::chrono::system_clock>());
 
             int state(){
                 return routine->state();
             }
 
-            std::string name(){
-                char buffer[512];
-                pthread_getname_np(routine->pthread(), &buffer[0], 512);
-                return std::string(buffer);
-            }
+            std::string name();
 
-            Thread name(const std::string &name){
-                pthread_setname_np(routine->pthread(), name.c_str());
-                return *this;
-            }
+            Thread name(const std::string &name);
 
             threads::Thread& operator=(const threads::Thread& other){
                 routine = other.routine;
@@ -192,8 +178,12 @@ namespace threads {
                 return routine != nullptr;
             }
 
-            bool operator==(pthread_t pthread){
-                return pthread_equal(routine->pthread(), pthread) == 1;
+            bool operator==(thread_id thread){
+#ifndef _WIN32
+                return pthread_equal(routine->native_handle(), thread) == 1;
+#else
+                return thread == routine->native_handle();
+#endif
             }
 
             bool operator==(Thread t){

@@ -12,6 +12,7 @@ namespace threads {
         pthread_t threadId = 0;
         size_t lockCount = 0;
     };
+
     class Mutex {
         public:
             Mutex(){
@@ -72,7 +73,7 @@ namespace threads {
                 unlock();
             }
 
-            threads::Mutex operator=(const threads::Mutex& other){
+            threads::Mutex& operator=(const threads::Mutex& other){
                 mutex = other.mutex;
                 return *this;
             }

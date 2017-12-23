@@ -1,7 +1,10 @@
 #include "../include/ThreadPool.h"
 #include <algorithm>
+#include <windows.h>
+#include <excpt.h>
 
 using namespace std;
+using namespace std::chrono;
 
 inline timespec operator-(timespec &a, timespec &b) {
     timespec out{};
@@ -66,7 +69,6 @@ namespace threads {
                 handling = true;
 
                 try {
-                    assert(pthread_setcancelstate(PTHREAD_CANCEL_ENABLE, nullptr) == 0);
                     task(); //Execute task
                 } catch(const std::exception& ex){
                     std::cerr << "ThreadPool >> Having an exception while executing a task. (What: " << ex.what() << ")" << std::endl;
@@ -86,12 +88,18 @@ namespace threads {
 
     void ThreadPool::threadDied() {
         if (!this->running) return;
-        pthread_t pthread = pthread_self();
         Thread threadHandle = nullptr;
+
+        thread_id ownThread =
+#ifndef _WIN32
+        pthread_self();
+#else
+        GetCurrentThreadId();
+#endif
 
         this->threadLock.lock();
         for (auto &elm : this->threads)
-            if (elm == pthread) threadHandle = elm;
+            if (elm == ownThread) threadHandle = elm;
         threads.erase(std::find(threads.begin(), threads.end(), threadHandle));
         this->threadLock.unlock();
 
@@ -112,9 +120,9 @@ namespace threads {
         }).detach();
     }
 
-    bool ThreadPool::execute(std::function<void()> fn) {
+    bool ThreadPool::execute(const ThreadPoolTask& fn) {
         lock_guard<mutex> lock(this->taskLock);
-        tasks.push_back(fn);
+        tasks.emplace_back(fn);
         this->taskCond.notify_one();
         return true;
     }
@@ -145,7 +153,7 @@ namespace threads {
                 if ((currentTime - startTime) > *timeout) return false;
             }
 
-            usleep(1000);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     }
 
@@ -187,7 +195,7 @@ namespace threads {
                 }
             }
             pthread_mutex_unlock(&pool->taskLock);
-            usleep(50);
+            std::this_thread::sleep_for(std::chrono::nanoseconds(50));
         }
         return nullptr;
     }

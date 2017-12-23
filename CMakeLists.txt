@@ -3,9 +3,10 @@ project(ThreadPool)
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
 add_definitions(-D_GLIBCXX_USE_CXX11_ABI=0)
+add_definitions(-D_WIN32)
 
 set(TEST main.cpp)
-set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp)
+set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp)
 set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h include/Synchronized.h include/future/CFuture.h include/future/JobStatusHandler.h)
 
 # Create shared library

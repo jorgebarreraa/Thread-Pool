@@ -22,7 +22,7 @@ namespace threads {
 
             //ThreadPool(int minThreads, int maxThreads) noexcept;
 
-            bool execute(std::function<void()>);
+            bool execute(const ThreadPoolTask&);
 
             bool waitFor(timespec timeout);
 
