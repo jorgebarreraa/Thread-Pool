@@ -1,6 +1,6 @@
 #pragma once
 
-#ifndef _WIN32
+#ifndef WINDOWS
     #include <pthread.h>
 #else
     #include <windows.h>
@@ -18,7 +18,7 @@
 
 
 namespace threads {
-#ifndef _WIN32
+#ifndef WINDOWS
     typedef pthread_t thread_id;
 #else
     typedef DWORD thread_id;
@@ -55,43 +55,18 @@ namespace threads {
                 return ref._pthread == this->_pthread;
             }
         private:
-#ifndef _WIN32
-            static void* threadInvoke(void* ptr){
+#ifndef WINDOWS
+            static void* threadInvoke(void* ptr);
 #else
-            static DWORD threadInvoke(LPVOID ptr){
+            static DWORD threadInvoke(LPVOID ptr);
 #endif
-                auto base = (ThreadImplBase*) ptr;
-                try {
-                    base->_state = ThreadState::RUNNING;
-                    base->run();
-                    base->_state = ThreadState::STOPPED;
-                    base->returnState = 0;
-                    base->selfLock = nullptr;
-                }catch(const __cxxabiv1::__forced_unwind&){
-                    base->_state = ThreadState::STOPPED;
-                    base->returnState = 1;
-                    base->selfLock = nullptr;
-                    throw;
-                } catch(...){
-                    base->_state = ThreadState::STOPPED;
-                    base->returnState = 2;
-                    base->selfLock = nullptr;
-                    throw;
-                }
-
-#ifndef _WIN32
-                return nullptr;
-#else
-                return 0;
-#endif
-            }
 
         private:
             uint8_t optionMask;
             std::shared_ptr<ThreadImplBase> selfLock;
 
             thread_id _pthread = 0;
-#ifdef _WIN32
+#ifdef WINDOWS
             HANDLE threadHandle = nullptr;
 #endif
             uint8_t _state = ThreadState::STARTING;
@@ -131,7 +106,7 @@ namespace threads {
             explicit Thread(int optionMask, Callable&& fn, Args&&... args) : routine(nullptr) {
                 routine = _M_make_routine(optionMask, std::__bind_simple(std::forward<Callable>(fn), std::forward<Args>(args)...));
                 implPtr = routine.get();
-                if(!(routine->optionMask & THREAD_EXECUTE_LATER)) routine->start(routine);
+                if((routine->optionMask & THREAD_EXECUTE_LATER) == 0) routine->start(routine);
             }
 
             template<typename Callable, typename... Args>
@@ -179,7 +154,7 @@ namespace threads {
             }
 
             bool operator==(thread_id thread){
-#ifndef _WIN32
+#ifndef WINDOWS
                 return pthread_equal(routine->native_handle(), thread) == 1;
 #else
                 return thread == routine->native_handle();
@@ -203,4 +178,14 @@ namespace threads {
             std::shared_ptr<ThreadImplBase> routine;
             ThreadImplBase* implPtr = nullptr;
     };
+
+    namespace self {
+        thread_id id() {
+#ifdef WINDOWS
+            return GetCurrentThreadId();
+#else
+            return pthread_self();
+#endif
+        }
+    }
 }

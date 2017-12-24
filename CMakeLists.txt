@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.2)
 project(ThreadPool)
 
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
+set(CMAKE_BUILD_TYPE Debug)
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11 -m64 -g")
 add_definitions(-D_GLIBCXX_USE_CXX11_ABI=0)
-add_definitions(-D_WIN32)
+add_definitions(-DWINDOWS)
 
-set(TEST main.cpp)
+set(TEST main.cpp include/Debug.h)
 set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp)
 set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h include/Synchronized.h include/future/CFuture.h include/future/JobStatusHandler.h)
 
@@ -20,6 +21,4 @@ install(FILES ${HEADERS} DESTINATION include/${PROJECT_NAME})
 
 #Create test
 add_executable(${PROJECT_NAME}Test ${TEST} ${HEADERS} ${SOURCES})
-target_link_libraries(${PROJECT_NAME}Test pthread)
-
-#cmake . -DCMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0
+target_link_libraries(${PROJECT_NAME}Test pthread DbgHelp)

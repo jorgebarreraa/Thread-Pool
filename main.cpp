@@ -1,6 +1,8 @@
 #include <iostream>
 #include "include/ThreadPool.h"
 #include "include/future/CFuture.h"
+#include "include/future/JobStatusHandler.h"
+//#include "include/Debug.h"
 
 using namespace std;
 using namespace std::chrono;
@@ -26,13 +28,15 @@ std::string GetLastErrorAsString()
 }
 
 int main() {
+    cout << "Hello world :)" << endl;
     Thread thread([](){
-        std::this_thread::sleep_for(seconds(1));
+        //std::this_thread::sleep_for(seconds(1));
         cout << "done" << endl;
+        cout << "Hello world :)" << endl;
+       // dbg::fail("test", "test");
     });
 
     auto start = system_clock::now();
-    cout << " -> " << thread.cancel() << endl;
     cout << " join state -> " << thread.join() << endl;
     auto end = system_clock::now();
     cout << "Required time -> " << duration_cast<microseconds>(end - start).count() << endl;

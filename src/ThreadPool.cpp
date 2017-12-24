@@ -91,7 +91,7 @@ namespace threads {
         Thread threadHandle = nullptr;
 
         thread_id ownThread =
-#ifndef _WIN32
+#ifndef WINDOWS
         pthread_self();
 #else
         GetCurrentThreadId();

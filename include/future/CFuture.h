@@ -161,12 +161,13 @@ namespace future {
             }
 
 
+#define TIMEOUT const std::chrono::time_point<std::chrono::system_clock>& timeout = std::chrono::time_point<std::chrono::system_clock>()
             /**
              * @param timeout The wait timeout (when null then unlimited)
              * @param speed  The speed for recheck status
              * @return
              */
-            bool wait(const std::chrono::time_point<std::chrono::system_clock>& timeout = std::chrono::time_point<std::chrono::system_clock>()) const {
+            bool wait(TIMEOUT) const {
                 if(_data->state != FutureState::WORKING)
                     return true;
                 do {
@@ -193,40 +194,40 @@ namespace future {
                 return def;
             }
 
-            T* waitAndGet(timespec* timeout = nullptr, uint32_t speed = 10) const {
-                if(this->wait(timeout, speed)) return this->get();
+            T* waitAndGet(TIMEOUT) const {
+                if(this->wait(timeout)) return this->get();
                 return nullptr;
             }
 
-            void waitAndGet(std::function<void(T *)> fn, timespec *timeout = nullptr, uint32_t speed = 10) const {
+            void waitAndGet(std::function<void(T *)> fn, TIMEOUT) const {
                 Future<T> copy(*this); //Copy this to ceep the data when maybe the lvalue get deleted
-                if(copy.wait(timeout, speed))
+                if(copy.wait(timeout))
                     fn(copy.get());
                 else
                     fn(nullptr);
             }
 
-            void waitAndGetR(std::function<void(T)> fn, T _default, timespec *timeout = nullptr, uint32_t speed = 10) const {
+            void waitAndGetR(std::function<void(T)> fn, T _default, TIMEOUT) const {
                 return waitAndGet([fn, _default](T *obj) {
                     if (obj) fn(*obj);
                     else fn(_default);
                 });
             }
 
-            void waitAndGetR(std::function<void(T &)> fn, T &_default, timespec *timeout = nullptr, uint32_t speed = 10) const {
+            void waitAndGetR(std::function<void(T &)> fn, T &_default, TIMEOUT) const {
                 return waitAndGet([fn, _default](T *obj) {
                     if (obj) fn(*obj);
                     else fn(_default);
                 });
             }
 
-            void waitAndGetLater(std::function<void(T *)> fn, timespec *timeout = nullptr, uint32_t speed = 10) const {
+            void waitAndGetLater(std::function<void(T *)> fn, TIMEOUT) const {
 #ifdef  FUTURE_USE_PTHREAD
                 #error Not implemented yet!
 #else
                 const Future<T, Deleter, Allocator> copy(*this); //Copy this to ceep the data when maybe the lvalue get deleted
-                std::thread([copy, fn, timeout, speed](){
-                    if(copy.wait(timeout, speed))
+                std::thread([copy, fn, timeout](){
+                    if(copy.wait(timeout))
                         fn(copy.get());
                     else
                         fn(nullptr);
@@ -234,14 +235,14 @@ namespace future {
 #endif
             }
 
-            void waitAndGetRLater(std::function<void(T &)> fn, T &_default, timespec *timeout = nullptr, uint32_t speed = 10) const {
+            void waitAndGetRLater(std::function<void(T &)> fn, T &_default, TIMEOUT) const {
                 waitAndGetLater([fn, _default](T *obj) {
                     if (obj) fn(*obj);
                     else fn(_default);
                 });
             }
 
-            void waitAndGetLater(std::function<void(T)> fn, T _default, timespec *timeout = nullptr, uint32_t speed = 10) const {
+            void waitAndGetLater(std::function<void(T)> fn, T _default, TIMEOUT) const {
                 waitAndGetLater([fn, _default](T *obj) {
                     if (obj) fn(*obj);
                     else fn(_default);
@@ -262,6 +263,8 @@ namespace future {
 #endif
     };
 
+#undef TIMEOUT
+
     template <typename T>
     Future<T> fail(){
         Future<T> instance;
@@ -271,9 +274,9 @@ namespace future {
 
     class InvalidFutureException : public std::runtime_error {
         public:
-            InvalidFutureException(std::string message) : InvalidFutureException(message.c_str(), message.length()){}
-            InvalidFutureException(const char* message, size_t length = -1) : runtime_error("unexpected state") {
-                if(length == -1) length = strlen(message);
+            InvalidFutureException(const std::string &message) : InvalidFutureException(message.c_str(), message.length()){}
+            InvalidFutureException(const char* message, size_t length = 0) : runtime_error("unexpected state") {
+                if(length == 0) length = strlen(message);
                 this->message = (char*) malloc(length);
                 memcpy(this->message, message, length);
 

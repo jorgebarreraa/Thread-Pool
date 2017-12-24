@@ -13,7 +13,7 @@ namespace threads {
         if(!(routine->optionMask & THREAD_SAVE_OPERATIONS)) assert(routine->_state == ThreadState::RUNNING);
         else if(routine->_state != ThreadState::RUNNING) return -2;
 
-#ifndef _WIN32
+#ifndef WINDOWS
 
         if(timeout.time_since_epoch().count() > 0) {
             return pthread_timedjoin_np(routine->pthread(), nullptr, timeout);
@@ -35,14 +35,14 @@ namespace threads {
     }
 
     Thread Thread::name(const std::string &name) {
-#ifndef _WIN32
+#ifndef WINDOWS
         pthread_setname_np(routine->pthread(), name.c_str());
 #endif
         return *this;
     }
 
     std::string Thread::name(){
-#ifndef _WIN32
+#ifndef WINDOWS
         char buffer[512];
         pthread_getname_np(routine->native_handle(), &buffer[0], 512);
         return std::string(buffer);
@@ -55,7 +55,7 @@ namespace threads {
         assert(selfPtr.get() == this);
         selfLock = selfPtr;
 
-#ifndef _WIN32
+#ifndef WINDOWS
         pthread_create(&_pthread, nullptr, threadInvoke, this);
 #else
         threadHandle = CreateThread(nullptr, 0, threadInvoke, this, 0, &_pthread);
@@ -74,19 +74,66 @@ namespace threads {
         assert(!detached);
         detached = true;
 
-#ifndef _WIN32
+#ifndef WINDOWS
         pthread_detach(_pthread);
 #endif
     }
 
     void ThreadImplBase::cancel(std::shared_ptr<ThreadImplBase> selfLock) {
-        if(!selfLock) selfLock = this->selfLock;
+        if (!selfLock) selfLock = this->selfLock;
         assert(selfLock.get() == this);
-        if(state() != ThreadState::RUNNING) return;
-#ifndef _WIN32
+        if (state() != ThreadState::RUNNING) return;
+#ifndef WINDOWS
         pthread_cancel(_pthread);
 #else
         TerminateThread(threadHandle, 0);
 #endif
     }
+
+
+#define STOPPED(state) \
+    base->_state = ThreadState::STOPPED; \
+    base->returnState = (state);\
+    base->selfLock = nullptr;\
+
+#ifndef WINDOWS
+        void* ThreadImplBase::threadInvoke(void* ptr){
+#else
+
+        DWORD ThreadImplBase::threadInvoke(LPVOID ptr){
+#endif
+            auto base = (ThreadImplBase*) ptr;
+            try {
+                base->_state = ThreadState::RUNNING;
+                base->run();
+                base->_state = ThreadState::STOPPED;
+                base->returnState = 0;
+                base->selfLock = nullptr;
+            }
+#ifndef WINDOWS
+            catch(const __cxxabiv1::__forced_unwind&){
+                STOPPED(1);
+                throw;
+            }
+#endif
+            catch(const std::exception& ex){
+                cerr << "std::exception reached thread root. what() -> " << ex.what() << endl;
+                STOPPED(3);
+                throw;
+            } catch(const char* ex){
+                cerr << "const char* reached thread root. what -> " << ex << endl;
+                STOPPED(4);
+                throw;
+            }catch(...){
+                cerr << "An unknows exception reached thread root." << endl;
+                STOPPED(2);
+                throw;
+            }
+
+#ifndef WINDOWS
+            return nullptr;
+#else
+            return 0;
+#endif
+        }
 }
