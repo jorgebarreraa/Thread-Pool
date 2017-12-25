@@ -2,6 +2,7 @@
 // Created by WolverinDEV on 23.12.2017.
 //
 
+#include <thread>
 #include "../include/Thread.h"
 
 using namespace std;
@@ -14,10 +15,11 @@ namespace threads {
         else if(routine->_state != ThreadState::RUNNING) return -2;
 
 #ifndef WINDOWS
-
         if(timeout.time_since_epoch().count() > 0) {
-            return pthread_timedjoin_np(routine->pthread(), nullptr, timeout);
-        else
+            timespec spec{duration_cast<seconds>(timeout.time_since_epoch()).count(), 0};
+            spec.tv_sec = duration_cast<nanoseconds>(timeout.time_since_epoch() - seconds(spec.tv_sec)).count();
+            return pthread_timedjoin_np(routine->native_handle(), nullptr, &spec);
+        } else
             return pthread_join(routine->native_handle(), nullptr);
 #else
         if(timeout.time_since_epoch().count() > 0) {
@@ -35,13 +37,20 @@ namespace threads {
     }
 
     Thread Thread::name(const std::string &name) {
+        if(routine->state() == ThreadState::INIT){
+            routine->targetName = name;
+            return *this;
+        }
+
 #ifndef WINDOWS
-        pthread_setname_np(routine->pthread(), name.c_str());
+        pthread_setname_np(routine->native_handle(), name.c_str());
 #endif
         return *this;
     }
 
     std::string Thread::name(){
+        if(routine->state() == ThreadState::INIT)
+            return routine->targetName;
 #ifndef WINDOWS
         char buffer[512];
         pthread_getname_np(routine->native_handle(), &buffer[0], 512);
@@ -57,6 +66,10 @@ namespace threads {
 
 #ifndef WINDOWS
         pthread_create(&_pthread, nullptr, threadInvoke, this);
+        if(!this->targetName.empty()) {
+            pthread_setname_np(_pthread, this->targetName.c_str());
+            this->targetName.clear();
+        }
 #else
         threadHandle = CreateThread(nullptr, 0, threadInvoke, this, 0, &_pthread);
         if(!threadHandle) {

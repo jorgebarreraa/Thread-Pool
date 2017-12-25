@@ -23,34 +23,33 @@ namespace threads {
             //ThreadPool(int minThreads, int maxThreads) noexcept;
 
             bool execute(const ThreadPoolTask&);
+            void shutdown();
 
-            bool waitFor(timespec timeout);
-
-            /**
-             * @param timeout
-             * @param delay The time needed to process
-             * @return success
-             */
-            bool waitFor(const timespec* timeout = nullptr, timespec* delay = nullptr);
+            template <typename _Per,typename _CLock>
+            bool wait_for(std::chrono::duration<_Per, _CLock> duration){ return wait_for(std::chrono::system_clock::now() + duration); };
+            bool wait_for(std::chrono::time_point<std::chrono::system_clock> until = std::chrono::time_point<std::chrono::system_clock>());
         private:
-            void inizalisizeThreads();
-            Thread spawnNewThread();
+            void initializeThreads();
+            Thread* spawnNewThread();
             void threadExecutor();
-
             void threadDied();
 
+            bool running;
+
+            std::mutex executorLock;
+            std::condition_variable taskCond;
+            std::mutex taskFinishLock;
+            std::condition_variable taskFinishCond;
+            std::deque<ThreadPoolTask> tasks;
+
+            std::mutex handleCountLock;
+            size_t handingCount = 0;
+
+            Mutex threadLock;
+            std::vector<Thread*> threads;
             int minThreads;
             int maxThreads;
             int runningThreads = 0;
-            bool running;
-
-            std::mutex taskLock;
-            std::condition_variable taskCond;
-            std::deque<ThreadPoolTask> tasks;
-            Synchronized<int> currentlyHandling = 0;
-
-            Mutex threadLock;
-            std::vector<Thread> threads;
     };
 
     struct RepeatingTask {

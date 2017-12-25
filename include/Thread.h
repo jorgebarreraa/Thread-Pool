@@ -5,6 +5,7 @@
 #else
     #include <windows.h>
 #endif
+#include <thread>
 #include <cxxabi.h>
 #include <memory>
 #include <cassert>
@@ -25,6 +26,7 @@ namespace threads {
 #endif
     namespace ThreadState {
         enum {
+            INIT,
             STARTING,
             RUNNING,
             STOPPING,
@@ -47,9 +49,7 @@ namespace threads {
 
             void cancel(std::shared_ptr<ThreadImplBase> selfLock = nullptr);
 
-            int state(){
-                return _state;
-            }
+            int state(){ return _state; }
 
             bool operator==(const ThreadImplBase& ref){
                 return ref._pthread == this->_pthread;
@@ -62,18 +62,21 @@ namespace threads {
 #endif
 
         private:
-            uint8_t optionMask;
+            uint8_t optionMask = 0;
+            thread_id _pthread = 0;
             std::shared_ptr<ThreadImplBase> selfLock;
 
-            thread_id _pthread = 0;
 #ifdef WINDOWS
             HANDLE threadHandle = nullptr;
 #endif
-            uint8_t _state = ThreadState::STARTING;
+            uint8_t _state = ThreadState::INIT;
             uint8_t returnState;
             bool detached = false;
 
             virtual void run() = 0;
+
+        private:
+            std::string targetName;
     };
 
     template<typename TypeHolder>
@@ -124,8 +127,8 @@ namespace threads {
 
             Thread execute(){
                 assert(routine->optionMask & THREAD_EXECUTE_LATER);
-                assert(routine->_state == ThreadState::STARTING);
-
+                assert(routine->_state == ThreadState::INIT);
+                routine->_state = ThreadState::STARTING;
                 routine->start(routine);
                 return *this;
             }
@@ -180,12 +183,17 @@ namespace threads {
     };
 
     namespace self {
-        thread_id id() {
+        inline thread_id id() {
 #ifdef WINDOWS
             return GetCurrentThreadId();
 #else
             return pthread_self();
 #endif
+        }
+
+        template<typename _Rep, typename _Period>
+        inline void sleep_for(const std::chrono::duration<_Rep, _Period>& time){
+            std::this_thread::sleep_for(time);
         }
     }
 }

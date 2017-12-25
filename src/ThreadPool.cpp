@@ -1,7 +1,10 @@
 #include "../include/ThreadPool.h"
 #include <algorithm>
-#include <windows.h>
-#include <excpt.h>
+
+#ifdef WINDOWS
+    #include <windows.h>
+    #include <excpt.h>
+#endif
 
 using namespace std;
 using namespace std::chrono;
@@ -24,40 +27,75 @@ inline bool operator>(const timespec &a, const timespec &b) {
 
 namespace threads {
     ThreadPool::ThreadPool(int numThreads) noexcept : minThreads(numThreads), maxThreads(numThreads) {
-        inizalisizeThreads();
+        initializeThreads();
     }
 
     ThreadPool::~ThreadPool() noexcept {
-        this->running = false;
-        threadLock.execute([&]() {
-            for (auto &thread : this->threads) {
-                thread.cancel().join();
-            }
-        });
+        shutdown();
     }
 
-    void ThreadPool::inizalisizeThreads() {
+    void ThreadPool::shutdown() {
+        {
+            lock_guard<mutex> lock(this->executorLock);
+            if(this->running) return;
+            this->running = false;
+            taskCond.notify_all();
+        }
+
+        {
+            lock_guard<threads::Mutex> l(threadLock);
+            for(auto thread : this->threads){
+                thread->join();
+                delete thread;
+            }
+            this->threads.clear();
+        }
+    }
+
+    void ThreadPool::initializeThreads() {
         this->running = true;
         threadLock.execute([&]() {
             while (threads.size() < this->minThreads) {
                 auto thread = spawnNewThread();
                 threads.push_back(thread);
-                thread.execute().name("Thread #" + to_string(threads.size()));
+                thread->execute().name("Thread #" + to_string(threads.size()));
             }
         });
     }
 
-    Thread ThreadPool::spawnNewThread() {
-        return Thread(THREAD_EXECUTE_LATER | THREAD_DETACHED | THREAD_SAVE_OPERATIONS, &ThreadPool::threadExecutor, this);
+    Thread* ThreadPool::spawnNewThread() {
+        return new Thread(THREAD_EXECUTE_LATER | THREAD_DETACHED | THREAD_SAVE_OPERATIONS, &ThreadPool::threadExecutor, this);
     }
 
+    class WorkingHandler {
+        public:
+            WorkingHandler(std::mutex &mutex, size_t &counter) : mutex(mutex), counter(counter) {
+                mutex.lock();
+                counter++;
+                mutex.unlock();
+            }
+
+            ~WorkingHandler(){
+                mutex.lock();
+                counter--;
+                mutex.unlock();
+            }
+        private:
+            std::mutex& mutex;
+            size_t& counter;
+    };
+
     void ThreadPool::threadExecutor() {
-        bool handling = false;
         try {
+            { //Notify everything because this could be a respawned thread (after a forced_unwind)
+                lock_guard<mutex> lock(this->taskFinishLock);
+                this->taskFinishCond.notify_all();
+            }
+
             while (this->running) {
                 ThreadPoolTask task;
                 {
-                    unique_lock<mutex> lock(this->taskLock);
+                    unique_lock<mutex> lock(this->executorLock);
                     this->taskCond.wait(lock, [&](){ return !this->running || !this->tasks.empty(); });
                     if(!this->running) break;
 
@@ -65,30 +103,36 @@ namespace threads {
                     this->tasks.pop_front();
                 }
 
-                currentlyHandling++;
-                handling = true;
-
-                try {
-                    task(); //Execute task
-                } catch(const std::exception& ex){
-                    std::cerr << "ThreadPool >> Having an exception while executing a task. (What: " << ex.what() << ")" << std::endl;
-                } catch (...){
-                    std::cerr << "ThreadPool >> Having an unknown exception while executing a task" << std::endl;
+                {
+                    WorkingHandler worker(this->handleCountLock, this->handingCount);
+                    try {
+                        task(); //Execute task
+                    } catch (const __cxxabiv1::__forced_unwind&) {
+                        throw;
+                    } catch(const std::exception& ex) {
+                        std::cerr << "ThreadPool >> Having an exception while executing a task. (What: " << ex.what() << ")" << std::endl;
+                    } catch (...){
+                        std::cerr << "ThreadPool >> Having an unknown exception while executing a task" << std::endl;
+                    }
                 }
 
-                handling = false;
-                currentlyHandling--;
+                {
+                    lock_guard<mutex> lock(this->taskFinishLock);
+                    this->taskFinishCond.notify_all();
+                }
             }
         } catch (const __cxxabiv1::__forced_unwind&) {
             this->threadDied();
-            if(handling) currentlyHandling--;
             throw;
         }
     }
 
     void ThreadPool::threadDied() {
-        if (!this->running) return;
-        Thread threadHandle = nullptr;
+        {
+            lock_guard<mutex> lock(this->executorLock);
+            if (!this->running) return;
+        }
+        Thread* threadHandle = nullptr;
 
         thread_id ownThread =
 #ifndef WINDOWS
@@ -99,7 +143,7 @@ namespace threads {
 
         this->threadLock.lock();
         for (auto &elm : this->threads)
-            if (elm == ownThread) threadHandle = elm;
+            if (*elm == ownThread) threadHandle = elm;
         threads.erase(std::find(threads.begin(), threads.end(), threadHandle));
         this->threadLock.unlock();
 
@@ -107,57 +151,45 @@ namespace threads {
             std::cerr << "Thread died without a handle!" << std::endl;
             return;
         }
-
-        string name = threadHandle.name();
-        Thread([&, name]() {
-            //std::cout << "Thread: " << name << " died! Spawning new one" << std::endl;
-
-            auto thread = spawnNewThread();
-            this->threadLock.lock();
-            this->threads.push_back(thread);
-            this->threadLock.unlock();
-            thread.execute().name(name + "#");
-        }).detach();
+        string name = threadHandle->name();
+        //std::cout << "Thread: " << name << " died! Recreating this one" << std::endl;
+        auto thread = spawnNewThread();
+        this->threadLock.lock();
+        this->threads.push_back(thread);
+        this->threadLock.unlock();
+        thread->name(name).execute();
     }
 
     bool ThreadPool::execute(const ThreadPoolTask& fn) {
-        lock_guard<mutex> lock(this->taskLock);
-        tasks.emplace_back(fn);
+        lock_guard<mutex> lock(this->executorLock);
+        tasks.push_back(fn);
         this->taskCond.notify_one();
         return true;
     }
 
-    bool ThreadPool::waitFor(timespec timeout) {
-        return waitFor(&timeout);
-    }
-
-    bool ThreadPool::waitFor(const timespec *timeout, timespec *delay) {
-        timespec startTime{};
-        clock_gettime(CLOCK_REALTIME, &startTime);
-
-        timespec currentTime{};
-        while (true) {
-            taskLock.lock();
-            if (this->tasks.empty() && this->currentlyHandling == 0) {
-                taskLock.unlock();
-                if (delay) {
-                    clock_gettime(CLOCK_REALTIME, &currentTime);
-                    *delay = currentTime - startTime;
-                }
-                return true;
-            }
-            taskLock.unlock();
-
-            if (timeout) {
-                clock_gettime(CLOCK_REALTIME, &currentTime);
-                if ((currentTime - startTime) > *timeout) return false;
-            }
-
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    bool ThreadPool::wait_for(std::chrono::time_point<std::chrono::system_clock> until) {
+        if(until.time_since_epoch().count() != 0) {
+            unique_lock<mutex> lock(this->taskFinishLock);
+            return this->taskFinishCond.wait_until(lock, until, [&](){
+                lock_guard<mutex> l(this->executorLock);
+                if(!this->running) return true;
+                return this->tasks.empty() && this->handingCount == 0;
+            });
+        } else {
+            unique_lock<mutex> lock(this->taskFinishLock);
+            this->taskFinishCond.wait(lock, [&](){
+                lock_guard<mutex> l(this->executorLock);
+                if(!this->running) return true;
+                return this->tasks.empty() && this->handingCount == 0;
+            });
+            return true;
         }
     }
 
 
+    /**
+     * Repeating thread pool
+     */
     RepeatingTaskPool::RepeatingTaskPool(int numThreads) noexcept : pool(nullptr), running(true) {
         pool = new ThreadPool(numThreads);
         this->invokerTaskHandle = new pthread_t;
@@ -213,7 +245,7 @@ namespace threads {
             }
         }
 
-        RepeatingTask *rTask = new RepeatingTask;
+        auto rTask = new RepeatingTask;
         rTask->name = name;
         rTask->amount = amount;
         rTask->runsLeft = amount;

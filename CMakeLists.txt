@@ -4,7 +4,7 @@ project(ThreadPool)
 set(CMAKE_BUILD_TYPE Debug)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11 -m64 -g")
 add_definitions(-D_GLIBCXX_USE_CXX11_ABI=0)
-add_definitions(-DWINDOWS)
+#add_definitions(-DWINDOWS)
 
 set(TEST main.cpp include/Debug.h)
 set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp)
@@ -21,4 +21,4 @@ install(FILES ${HEADERS} DESTINATION include/${PROJECT_NAME})
 
 #Create test
 add_executable(${PROJECT_NAME}Test ${TEST} ${HEADERS} ${SOURCES})
-target_link_libraries(${PROJECT_NAME}Test pthread DbgHelp)
+target_link_libraries(${PROJECT_NAME}Test pthread)
