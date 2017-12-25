@@ -34,7 +34,6 @@ int main() {
     for(int index = 0; index < 20; index++)
         _pool.execute([&executeCount](){
             executeCount++;
-            pthread_cancel(pthread_self());
         });
 
     _pool.wait_for();

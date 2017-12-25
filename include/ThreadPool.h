@@ -16,10 +16,9 @@ namespace threads {
     typedef std::function<void()> ThreadPoolTask;
     class ThreadPool {
         public:
-            ThreadPool(int numThreads) noexcept;
-            ~ThreadPool() noexcept;
-
-            //ThreadPool(int minThreads, int maxThreads) noexcept;
+            explicit ThreadPool(int numThreads);
+            //explicit ThreadPool(int minThreads, int maxThreads); TODO here
+            ~ThreadPool();
 
             bool execute(const ThreadPoolTask&);
             void shutdown();
@@ -27,6 +26,10 @@ namespace threads {
             template <typename _Per,typename _CLock>
             bool wait_for(std::chrono::duration<_Per, _CLock> duration){ return wait_for(std::chrono::system_clock::now() + duration); };
             bool wait_for(std::chrono::time_point<std::chrono::system_clock> until = std::chrono::time_point<std::chrono::system_clock>());
+
+            size_t executingThreads();
+            size_t waitingTasks();
+            size_t executingTasks();
         private:
             void initializeThreads();
             Thread* spawnNewThread();
@@ -36,8 +39,8 @@ namespace threads {
             bool running;
 
             std::mutex executorLock;
-            std::condition_variable taskCond;
             std::mutex taskFinishLock;
+            std::condition_variable taskCond;
             std::condition_variable taskFinishCond;
             std::deque<ThreadPoolTask> tasks;
 

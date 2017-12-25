@@ -26,11 +26,11 @@ inline bool operator>(const timespec &a, const timespec &b) {
 }
 
 namespace threads {
-    ThreadPool::ThreadPool(int numThreads) noexcept : minThreads(numThreads), maxThreads(numThreads) {
+    ThreadPool::ThreadPool(int numThreads) : minThreads(numThreads), maxThreads(numThreads) {
         initializeThreads();
     }
 
-    ThreadPool::~ThreadPool() noexcept {
+    ThreadPool::~ThreadPool() {
         shutdown();
     }
 
@@ -132,6 +132,7 @@ namespace threads {
             lock_guard<mutex> lock(this->executorLock);
             if (!this->running) return;
         }
+
         Thread* threadHandle = nullptr;
 
         thread_id ownThread =
@@ -173,6 +174,8 @@ namespace threads {
             return this->taskFinishCond.wait_until(lock, until, [&](){
                 lock_guard<mutex> l(this->executorLock);
                 if(!this->running) return true;
+
+                lock_guard<mutex> l2(this->handleCountLock);
                 return this->tasks.empty() && this->handingCount == 0;
             });
         } else {
@@ -180,12 +183,28 @@ namespace threads {
             this->taskFinishCond.wait(lock, [&](){
                 lock_guard<mutex> l(this->executorLock);
                 if(!this->running) return true;
+
+                lock_guard<mutex> l2(this->handleCountLock);
                 return this->tasks.empty() && this->handingCount == 0;
             });
             return true;
         }
     }
 
+    size_t ThreadPool::executingTasks() {
+        lock_guard<mutex> l(this->handleCountLock);
+        return this->handingCount;
+    }
+
+    size_t ThreadPool::executingThreads() {
+        lock_guard<mutex> l(this->executorLock);
+        return this->threads.size();
+    }
+
+    size_t ThreadPool::waitingTasks() {
+        lock_guard<mutex> l(this->executorLock);
+        return this->tasks.size();
+    }
 
     /**
      * Repeating thread pool
