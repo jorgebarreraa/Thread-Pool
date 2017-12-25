@@ -7,11 +7,10 @@
 
 #include "Thread.h"
 #include "Mutex.h"
-#include "Synchronized.h"
+#include <condition_variable>
 #include <functional>
 #include <vector>
 #include <deque>
-#include <condition_variable>
 
 namespace threads {
     typedef std::function<void()> ThreadPoolTask;
