@@ -1,7 +1,7 @@
 #include <iostream>
 #include <atomic>
 #include "include/ThreadPool.h"
-#include "include/future/CFuture.h"
+#include "include/Future.h"
 //#include "include/Debug.h"
 
 using namespace std;

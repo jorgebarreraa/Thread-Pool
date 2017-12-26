@@ -7,7 +7,7 @@
 
 #include "Thread.h"
 #include "Mutex.h"
-#include "future/CFuture.h"
+#include "Future.h"
 #include <condition_variable>
 #include <functional>
 #include <vector>
