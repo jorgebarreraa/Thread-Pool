@@ -7,6 +7,7 @@
 
 #include "Thread.h"
 #include "Mutex.h"
+#include "future/CFuture.h"
 #include <condition_variable>
 #include <functional>
 #include <vector>
@@ -14,6 +15,9 @@
 
 namespace threads {
     typedef std::function<void()> ThreadPoolTask;
+    template <typename _Ret>
+    using TypedThreadPoolTask = std::function<_Ret()>;
+
     class ThreadPool {
         public:
             explicit ThreadPool(int numThreads);
@@ -21,6 +25,17 @@ namespace threads {
             ~ThreadPool();
 
             bool execute(const ThreadPoolTask&);
+
+            template <typename T>
+            Future<T> execute(const TypedThreadPoolTask<T>& fn){
+                Future<T> result;
+                if(!execute([result, fn](){
+                    result.executionSucceed(fn());
+                    result.waitForLaterExecute();
+                })) result.executionFailed();
+                return result;
+            }
+
             void shutdown();
 
             template <typename _Per,typename _CLock>

@@ -1,47 +1,16 @@
 #pragma once
 
-#include <stddef.h>
+#include <thread>
+#include <string>
 #include <memory>
-#include <stdexcept>
-#include <sstream>
-#include <time.h>
-#include <unistd.h>
-#include <iostream>
-
-//#define FUTURE_USE_PTHREAD
-#ifdef FUTURE_USE_PTHREAD
-    #include <pthread.h>
-#else
-    #include <thread>
+#include <vector>
 #include <cstring>
+#include <stdexcept>
+#include <condition_variable>
 
-#endif
-
-#define FUTURE_TIMEOUT_
 #define EASY_DEBUG_SHARED_PTR
 
-namespace future {
-    inline timespec operator-(timespec& a, timespec& b){
-        timespec out;
-        if(a.tv_nsec < b.tv_nsec){
-            a.tv_nsec = a.tv_nsec + (uint64_t) 1000 * (uint64_t) 1000 * (uint64_t) 1000;
-            a.tv_sec = a.tv_sec - 1;
-        }
-        out.tv_sec = a.tv_sec - b.tv_sec;
-        out.tv_nsec = a.tv_nsec - b.tv_nsec;
-        return out;
-    }
-
-    inline bool operator>(const timespec& a,const timespec& b){
-        if(a.tv_sec > b.tv_sec) return true;
-        if(a.tv_sec == b.tv_sec && a.tv_nsec > b.tv_nsec) return true;
-        return false;
-    }
-
-    inline bool operator<(const timespec& a,const timespec& b){
-        return operator>(b, a);
-    }
-
+namespace threads {
     namespace FutureState {
         enum {
             SUCCESS,
@@ -49,16 +18,14 @@ namespace future {
             WORKING
         };
 
-        static inline bool isResponseAvariable(int state){
+        static inline bool isResponseAvailable(int state){
             return state == SUCCESS || state == FAILED;
         }
     }
 
     template <typename Type>
-    struct DefaultAllocator {
-        Type* operator()(Type&& ref){
-            return new Type(std::forward<Type&&>(ref));
-        }
+    struct default_allocate {
+        Type* operator()(Type&& ref){ return new Type(std::forward<Type&&>(ref)); }
     };
 
     class InvalidFutureException;
@@ -67,52 +34,57 @@ namespace future {
     struct FutureHandleData {
         public:
             std::unique_ptr<T> object = nullptr;
+            std::mutex lock{};
+            std::condition_variable cv{};
+            std::vector<std::function<void(T *)>> waiting;
+            std::thread* laterExecutor = nullptr;
             int state = FutureState::WORKING;
 
-            FutureHandleData(){}
-
-            ~FutureHandleData(){}
+            explicit FutureHandleData() {
+                std::cout << "Alloc " << std::endl;
+            }
+            ~FutureHandleData() {
+                std::cout << "DeAlloc " << std::endl;
+                if(laterExecutor && laterExecutor->joinable()) laterExecutor->join();
+                delete laterExecutor;
+            }
     };
 
-    template <typename T, typename Deleter = std::default_delete<T>, typename Allocator = DefaultAllocator<T>>
+
+    template <typename T, typename Deleter = std::default_delete<T>, typename Allocator = default_allocate<T>>
     class Future {
         public:
-            Future(Future<T, Deleter, Allocator>& ref) : _data(ref._data) {
-#ifdef EASY_DEBUG_SHARED_PTR
-                __data = _data.get();
-#endif
-            }
-
             Future(const Future<T, Deleter, Allocator>& ref) : _data(ref._data) {
 #ifdef EASY_DEBUG_SHARED_PTR
                 __data = _data.get();
 #endif
             }
-            Future(Future<T, Deleter, Allocator>&& ref) : _data(ref._data) {
+
+            Future(const Future<T, Deleter, Allocator>&& ref) noexcept : _data(ref._data) {
 #ifdef EASY_DEBUG_SHARED_PTR
                 __data = _data.get();
 #endif
             }
 
-            Future() noexcept : _data(new FutureHandleData<T>()) {
+            explicit Future() : _data(new FutureHandleData<T>()) {
 #ifdef EASY_DEBUG_SHARED_PTR
                 __data = _data.get();
 #endif
             }
 
-            Future(T object) noexcept : Future(Allocator()(object)){
+            explicit Future(T object) : Future(Allocator()(object)){
 #ifdef EASY_DEBUG_SHARED_PTR
                 __data = _data.get();
 #endif
             }
 
-            Future(T* object) noexcept : Future() {
-                this->done(object);
+            explicit Future(T* object) : Future() {
+                this->executionSucceed(object);
             }
 
-            ~Future() { }
+            ~Future() = default;
 
-            Future<T, Deleter, Allocator> operator=(Future<T, Deleter, Allocator>& ref){
+            Future<T, Deleter, Allocator>& operator=(const Future<T, Deleter, Allocator>& ref){
                 _data = ref._data;
 #ifdef EASY_DEBUG_SHARED_PTR
                 __data = _data.get();
@@ -120,75 +92,79 @@ namespace future {
                 return *this;
             };
 
-            void done(T obj, Allocator allocator = Allocator()) const {
-                this->done(allocator(std::forward<T&&>(obj)));
+            void executionSucceed(T obj, Allocator allocator = Allocator()) const {
+                this->executionSucceed(allocator(std::forward<T&&>(obj)));
             }
 
-            void done(T* ptr, Deleter deleter = Deleter()) const {
-                if(FutureState::isResponseAvariable(_data->state)){
-                    if(ptr) deleter(ptr);
+            void executionSucceed(T* ptr, Deleter deleter = Deleter()) const {
+                std::lock_guard<std::mutex> lock(_data->lock);
+
+                if(FutureState::isResponseAvailable(_data->state))
                     throw InvalidFutureException("Already have a result!");
-                }
                 _data->object = std::unique_ptr<T>(ptr, deleter);
                 _data->state = FutureState::SUCCESS;
+                _data->cv.notify_all();
+                std::cout << " not all at " << &_data->cv << std::endl;
             }
 
-            void done(nullptr_t) const {
-                if(FutureState::isResponseAvariable(_data->state)) throw InvalidFutureException("Already have a result!");
+            void executionSucceed(nullptr_t) const {
+                std::lock_guard<std::mutex> lock(_data->lock);
+                if(FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Already having a result!");
                 _data->state = FutureState::SUCCESS;
+                _data->cv.notify_all();
             }
 
-            void failed() const {
-                if(FutureState::isResponseAvariable(_data->state)) throw InvalidFutureException("Already have a result!");
+            void executionFailed() const {
+                std::lock_guard<std::mutex> lock(_data->lock);
+
+                if(FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Already having a result!");
                 _data->state = FutureState::FAILED;
+                _data->cv.notify_all();
             }
 
 
-            int getState() const {
+            int state() const {
                 return _data->state;
             }
 
-            bool isSuccess() const {
+            bool succeeded() const {
                 return _data->state == FutureState::SUCCESS;
             }
 
-            bool isFailed() const {
+            bool failed() const {
                 return _data->state == FutureState::FAILED;
             }
 
-            bool isNull() const {
+            bool empty() const {
                 return get() == nullptr;
             }
 
 
 #define TIMEOUT const std::chrono::time_point<std::chrono::system_clock>& timeout = std::chrono::time_point<std::chrono::system_clock>()
-            /**
-             * @param timeout The wait timeout (when null then unlimited)
-             * @param speed  The speed for recheck status
-             * @return
-             */
             bool wait(TIMEOUT) const {
-                if(_data->state != FutureState::WORKING)
-                    return true;
-                do {
-                    if(_data->state != FutureState::WORKING)
-                        return true;
-                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-                } while (timeout.time_since_epoch().count() == 0 || timeout > std::chrono::system_clock::now());
-                return false;
+                std::cout << " wait at " << &_data->cv << std::endl;
+
+                std::unique_lock<std::mutex> lock(_data->lock);
+                if(timeout.time_since_epoch().count() > 0)
+                    return _data->cv.wait_until(lock, timeout, [&](){
+                        return FutureState::isResponseAvailable(_data->state);
+                    });
+                else
+                    _data->cv.wait(lock, [&](){
+                        std::cout << "test state " << _data->state << "\n";
+                        return FutureState::isResponseAvailable(_data->state);
+                    });
+                return FutureState::isResponseAvailable(_data->state);
             }
 
             T* get() const {
-                if(!FutureState::isResponseAvariable(_data->state)) throw InvalidFutureException("Still working (State: "+std::to_string(_data->state)+")");
+                std::lock_guard<std::mutex> lock(_data->lock);
+                if(!FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Still working (State: "+std::to_string(_data->state)+")");
                 if(_data->state == FutureState::FAILED) throw InvalidFutureException("Future failed! Cant get the result!");
                 return _data->object.get();
             }
 
-            /**
-             * @param def Default return if failed or nullptr
-             * @return
-             */
-            T& getR(T def) const {
+            T& getR(T& def) const {
                 auto e = get();
                 if(e != nullptr) return *e;
                 return def;
@@ -199,54 +175,57 @@ namespace future {
                 return nullptr;
             }
 
-            void waitAndGet(std::function<void(T *)> fn, TIMEOUT) const {
-                Future<T> copy(*this); //Copy this to ceep the data when maybe the lvalue get deleted
-                if(copy.wait(timeout))
-                    fn(copy.get());
-                else
-                    fn(nullptr);
+            T waitAndGet(T _default, TIMEOUT) const {
+                if(this->wait(timeout)) return *this->get();
+                return _default;
             }
 
-            void waitAndGetR(std::function<void(T)> fn, T _default, TIMEOUT) const {
-                return waitAndGet([fn, _default](T *obj) {
-                    if (obj) fn(*obj);
-                    else fn(_default);
-                });
-            }
-
-            void waitAndGetR(std::function<void(T &)> fn, T &_default, TIMEOUT) const {
-                return waitAndGet([fn, _default](T *obj) {
-                    if (obj) fn(*obj);
-                    else fn(_default);
-                });
+            T& waitAndGetR(T& _default, TIMEOUT) const {
+                if(this->wait(timeout)) return *this->get();
+                return _default;
             }
 
             void waitAndGetLater(std::function<void(T *)> fn, TIMEOUT) const {
-#ifdef  FUTURE_USE_PTHREAD
-                #error Not implemented yet!
-#else
-                const Future<T, Deleter, Allocator> copy(*this); //Copy this to ceep the data when maybe the lvalue get deleted
-                std::thread([copy, fn, timeout](){
-                    if(copy.wait(timeout))
-                        fn(copy.get());
-                    else
-                        fn(nullptr);
-                }).detach();
-#endif
+                std::lock_guard<std::mutex> lock(_data->lock);
+                Future<T, Deleter, Allocator> copy(*this); //Copy this to keep the data when maybe the lvalue get deleted
+                if(timeout.time_since_epoch().count() == 0){
+                    if(!_data->laterExecutor){
+                        _data->laterExecutor = new std::thread([copy](){
+                            copy.wait();
+
+                            decltype(copy._data->waiting) fnCopy;
+                            {
+                                std::lock_guard<std::mutex> l(copy._data->lock);
+                                fnCopy = copy._data->waiting;
+                                copy._data->waiting.clear();
+                            }
+                            for(const auto& f : fnCopy)
+                                f(copy.get());
+                        });
+                    }
+                    _data->waiting.push_back(fn);
+                } else {
+                    std::thread([copy, fn, timeout](){
+                        if(copy.wait(timeout))
+                            fn(copy.get());
+                        else
+                            fn(nullptr);
+                    }).detach();
+                }
             }
 
-            void waitAndGetRLater(std::function<void(T &)> fn, T &_default, TIMEOUT) const {
+            void waitAndGetRLater(std::function<void(T&)> fn,T& _default, TIMEOUT) const {
                 waitAndGetLater([fn, _default](T *obj) {
                     if (obj) fn(*obj);
                     else fn(_default);
-                });
+                }, timeout);
             }
 
             void waitAndGetLater(std::function<void(T)> fn, T _default, TIMEOUT) const {
                 waitAndGetLater([fn, _default](T *obj) {
                     if (obj) fn(*obj);
                     else fn(_default);
-                });
+                }, timeout);
             }
 
             operator T*() const {
@@ -254,7 +233,16 @@ namespace future {
             }
 
             operator T&() const {
-                return getR(NULL);
+                T def;
+                return getR(def);
+            }
+
+            void waitForLaterExecute() const {
+                _data->lock.lock();
+                auto thread = _data->laterExecutor;
+                _data->lock.unlock();
+                if(thread) thread->join();
+                std::cout << "done execute" << std::endl;
             }
         private:
             std::shared_ptr<FutureHandleData<T>>_data = nullptr;
@@ -274,8 +262,8 @@ namespace future {
 
     class InvalidFutureException : public std::runtime_error {
         public:
-            InvalidFutureException(const std::string &message) : InvalidFutureException(message.c_str(), message.length()){}
-            InvalidFutureException(const char* message, size_t length = 0) : runtime_error("unexpected state") {
+            explicit InvalidFutureException(const std::string &message) : InvalidFutureException(message.c_str(), message.length()){}
+            explicit InvalidFutureException(const char* message, size_t length = 0) : runtime_error("unexpected state") {
                 if(length == 0) length = strlen(message);
                 this->message = (char*) malloc(length);
                 memcpy(this->message, message, length);
@@ -285,15 +273,14 @@ namespace future {
                 memcpy(this->whatMessage, fullMessage.c_str(), fullMessage.length());
             }
 
-            ~InvalidFutureException(){
+            ~InvalidFutureException() override {
                 free(message);
                 free(whatMessage);
             }
 
-            virtual const char* what() const throw() {
+            const char* what() const throw() override {
                 return whatMessage;
             }
-
         private:
             char* message;
             char* whatMessage;

@@ -2,7 +2,6 @@
 #include <atomic>
 #include "include/ThreadPool.h"
 #include "include/future/CFuture.h"
-#include "include/future/JobStatusHandler.h"
 //#include "include/Debug.h"
 
 using namespace std;
@@ -25,8 +24,7 @@ void testThread(){
     cout << "Required time -> " << duration_cast<microseconds>(end - start).count() << endl;
 }
 
-int main() {
-
+void testThreadPool(){
     ThreadPool _pool{1};
 
     std::atomic<int> executeCount{0};
@@ -40,5 +38,41 @@ int main() {
     _pool.shutdown();
     cout << "end -> " << duration_cast<microseconds>(system_clock::now() - start).count() << endl;
     cout << "count -> " << executeCount << endl;
+}
+
+void testFuture(){
+    threads::Future<int> future;
+    Thread([future](){
+        usleep(1000);
+        future.executionSucceed(2);
+    });
+
+    int def = 3;
+    int& num = future.waitAndGetR(def, system_clock::now() + seconds(1));
+    int& x = future;
+    cout << "result " << num << " - " << x << endl;
+}
+
+int main() {
+    ThreadPool _pool{1};
+
+    auto start = system_clock::now();
+    for(int index = 0; index < 20; index++)
+        _pool.execute([](){
+            usleep(100 * 1000);
+        });
+
+    _pool.execute<int>([]() {
+        cout << "execute last task" << endl;
+        return 12;
+    }).waitAndGetLater([=](int value){
+        cout << "got value -> " << value << endl;
+        auto end = system_clock::now();
+        cout << "needed time: " << duration_cast<milliseconds>(end - start).count() << endl;
+    }, -1);
+
+    cout << "waiting" << endl;
+    _pool.wait_for();
+
     return 0;
 }
