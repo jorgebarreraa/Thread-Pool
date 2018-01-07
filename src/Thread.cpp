@@ -60,7 +60,7 @@ namespace threads {
     }
 
 
-    void ThreadImplBase::start(const std::shared_ptr<ThreadImplBase> &selfPtr) {
+    void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
         assert(selfPtr.get() == this);
         selfLock = selfPtr;
 
@@ -81,7 +81,7 @@ namespace threads {
         if(optionMask & THREAD_DETACHED) detach(selfPtr);
     }
 
-    void ThreadImplBase::detach(std::shared_ptr<ThreadImplBase> selfLock){
+    void impl::ThreadBase::detach(std::shared_ptr<impl::ThreadBase> selfLock){
         if(!selfLock) selfLock = this->selfLock;
         assert(selfLock.get() == this);
         assert(!detached);
@@ -92,7 +92,7 @@ namespace threads {
 #endif
     }
 
-    void ThreadImplBase::cancel(std::shared_ptr<ThreadImplBase> selfLock) {
+    void impl::ThreadBase::cancel(std::shared_ptr<impl::ThreadBase> selfLock) {
         if (!selfLock) selfLock = this->selfLock;
         assert(selfLock.get() == this);
         if (state() != ThreadState::RUNNING) return;
@@ -110,12 +110,12 @@ namespace threads {
     base->selfLock = nullptr;\
 
 #ifndef WINDOWS
-        void* ThreadImplBase::threadInvoke(void* ptr){
+        void* impl::ThreadBase::threadInvoke(void* ptr){
 #else
 
-        DWORD ThreadImplBase::threadInvoke(LPVOID ptr){
+        DWORD impl::ThreadBase::threadInvoke(LPVOID ptr){
 #endif
-            auto base = (ThreadImplBase*) ptr;
+            auto base = (impl::ThreadBase*) ptr;
             try {
                 base->_state = ThreadState::RUNNING;
                 base->run();

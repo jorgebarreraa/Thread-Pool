@@ -24,35 +24,44 @@ namespace threads {
     }
 
     template <typename Type>
-    struct default_allocate {
+    struct default_allocator {
         Type* operator()(Type&& ref){ return new Type(std::forward<Type&&>(ref)); }
     };
 
     class InvalidFutureException;
 
-    template <typename T>
-    struct FutureHandleData {
-        public:
-            std::unique_ptr<T> object = nullptr;
-            std::mutex lock{};
-            std::condition_variable cv{};
-            std::vector<std::function<void(T *)>> waiting;
-            std::thread* laterExecutor = nullptr;
-            int state = FutureState::WORKING;
+    namespace impl {
+        template <typename T>
+        struct FutureHandleData {
+            public:
+                std::unique_ptr<T> object = nullptr;
+                std::mutex lock{};
+                std::condition_variable cv{};
+                std::vector<std::function<void(T *)>> waiting;
+                std::thread* laterExecutor = nullptr;
+                int state = FutureState::WORKING;
 
-            explicit FutureHandleData() {
-                std::cout << "Alloc " << std::endl;
-            }
-            ~FutureHandleData() {
-                std::cout << "DeAlloc " << std::endl;
-                if(laterExecutor && laterExecutor->joinable()) laterExecutor->join();
-                delete laterExecutor;
-            }
-    };
+                explicit FutureHandleData() {
+                    std::cout << "Alloc " << std::endl;
+                }
+                ~FutureHandleData() {
+                    std::cout << "DeAlloc " << std::endl;
+                    if(laterExecutor && laterExecutor->joinable()) laterExecutor->join();
+                    delete laterExecutor;
+                }
+        };
+    }
 
 
-    template <typename T, typename Deleter = std::default_delete<T>, typename Allocator = default_allocate<T>>
+    template <typename T, typename Deleter = std::default_delete<T>, typename Allocator = default_allocator<T>>
     class Future {
+        public:
+            static Future<T, Deleter, Allocator> failedInstance(){
+                Future<T, Deleter, Allocator> res;
+                res.executionFailed();
+                return res;
+            }
+
         public:
             Future(const Future<T, Deleter, Allocator>& ref) : _data(ref._data) {
 #ifdef EASY_DEBUG_SHARED_PTR
@@ -66,7 +75,7 @@ namespace threads {
 #endif
             }
 
-            explicit Future() : _data(new FutureHandleData<T>()) {
+            explicit Future() : _data(new impl::FutureHandleData<T>()) {
 #ifdef EASY_DEBUG_SHARED_PTR
                 __data = _data.get();
 #endif
@@ -104,7 +113,6 @@ namespace threads {
                 _data->object = std::unique_ptr<T>(ptr, deleter);
                 _data->state = FutureState::SUCCESS;
                 _data->cv.notify_all();
-                std::cout << " not all at " << &_data->cv << std::endl;
             }
 
             void executionSucceed(nullptr_t) const {
@@ -142,7 +150,6 @@ namespace threads {
 
 #define TIMEOUT const std::chrono::time_point<std::chrono::system_clock>& timeout = std::chrono::time_point<std::chrono::system_clock>()
             bool wait(TIMEOUT) const {
-                std::cout << " wait at " << &_data->cv << std::endl;
 
                 std::unique_lock<std::mutex> lock(_data->lock);
                 if(timeout.time_since_epoch().count() > 0)
@@ -151,7 +158,6 @@ namespace threads {
                     });
                 else
                     _data->cv.wait(lock, [&](){
-                        std::cout << "test state " << _data->state << "\n";
                         return FutureState::isResponseAvailable(_data->state);
                     });
                 return FutureState::isResponseAvailable(_data->state);
@@ -242,23 +248,15 @@ namespace threads {
                 auto thread = _data->laterExecutor;
                 _data->lock.unlock();
                 if(thread) thread->join();
-                std::cout << "done execute" << std::endl;
             }
         private:
-            std::shared_ptr<FutureHandleData<T>>_data = nullptr;
+            std::shared_ptr<impl::FutureHandleData<T>>_data = nullptr;
 #ifdef EASY_DEBUG_SHARED_PTR
-            FutureHandleData<T>* __data = nullptr;
+            impl::FutureHandleData<T>* __data = nullptr;
 #endif
     };
 
 #undef TIMEOUT
-
-    template <typename T>
-    Future<T> fail(){
-        Future<T> instance;
-        instance.failed();
-        return instance;
-    }
 
     class InvalidFutureException : public std::runtime_error {
         public:

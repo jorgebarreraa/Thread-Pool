@@ -2,7 +2,7 @@
 // Created by wolverindev on 29.06.17.
 //
 
-#include "../include/future/JobStatusHandler.h"
+#include "../include/JobStatusHandler.h"
 #include <cassert>
 
 using namespace WolverinDEV;
@@ -12,6 +12,8 @@ JobStatus::JobStatus(int jobs) : data(new JobStatusInfo){
 }
 
 JobStatus::JobStatus(const JobStatus &ref) : data(ref.data) { }
+
+JobStatus::JobStatus(const JobStatus &&ref) : data(ref.data) { }
 
 void JobStatus::addJobs(int n) {
     data->lock.lock();
@@ -45,7 +47,7 @@ int JobStatus::getJobCount() {
 
 float JobStatus::getProgress() {
     bool lockState = data->lockInfo();
-    float res = 0.f;
+    float res;
     if(data->jobCount > 0 && data->finished > 0)
         res = float(data->finished) / float(data->jobCount);
     else
@@ -65,16 +67,12 @@ void JobStatus::addUpdateListener(std::function<void(int, int)> listener) {
 }
 
 void JobStatus::fireUpdate() {
-    //bool lockState = data->lock.try_lock();
-
-    std::vector<std::function<void(int, int)>> handlers(data->updateHandlers);
+    std::vector<std::function<void(int, int)>> handlers(data->updateHandlers); //copy the list
 
     data->updateLocked = true; //Allow data gettion while updating
     for(auto& elm : handlers)
         elm(data->jobCount, data->finished);
     data->updateLocked = false;
-
-    //if(lockState) data->lock.unlock();
 }
 
 void JobStatus::reset() {

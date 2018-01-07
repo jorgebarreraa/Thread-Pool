@@ -20,11 +20,12 @@ namespace threads {
                 pthread_mutex_init(&this->mutex->mutex, nullptr);
             }
 
-            Mutex(Mutex& ref) : mutex(ref.mutex) {}
-            Mutex(const Mutex& ref) : mutex(ref.mutex) {}
-            Mutex(Mutex&& ref) : mutex(ref.mutex) {}
+            explicit Mutex(Mutex& ref) : mutex(ref.mutex) {}
+            explicit Mutex(const Mutex& ref) : mutex(ref.mutex) {}
+            explicit Mutex(Mutex&& ref) : mutex(ref.mutex) {}
 
             int lock(){
+                assert(mutex);
                 if(mutex->lockCount > 0){
                     if(mutex->threadId == pthread_self()){
                         mutex->lockCount++;
@@ -40,6 +41,7 @@ namespace threads {
             }
 
             int unlock(){
+                assert(mutex);
                 if(mutex->lockCount > 0){
                     if(mutex->threadId == pthread_self()){
                         mutex->lockCount--;
@@ -50,6 +52,7 @@ namespace threads {
             }
 
             int tryLock(){
+                assert(mutex);
                 auto state = pthread_mutex_trylock(&mutex->mutex);
 
                 if(state == EBUSY)
@@ -60,17 +63,8 @@ namespace threads {
 
             template <typename _Callable, typename... _Args>
             void execute(_Callable&& __f, _Args... __args){
-                lock();
-                try {
-                    __f(__args...);
-                } catch(const __cxxabiv1::__forced_unwind&){
-                    unlock();
-                    throw;
-                } catch (...){
-                    unlock();
-                    throw;
-                }
-                unlock();
+                std::lock_guard<threads::Mutex> lock(*this);
+                __f(__args...);
             }
 
             threads::Mutex& operator=(const threads::Mutex& other){
@@ -84,4 +78,5 @@ namespace threads {
         private:
             std::shared_ptr<MutexData> mutex;
     };
+    typedef std::lock_guard<threads::Mutex> MutexLock;
 }

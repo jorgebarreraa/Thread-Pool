@@ -5,7 +5,6 @@
 #include <vector>
 
 namespace WolverinDEV {
-
     struct JobStatusInfo {
         public:
             std::mutex lock;
@@ -26,8 +25,9 @@ namespace WolverinDEV {
 
     class JobStatus {
         public:
-            JobStatus(int maxJobs = 0);
+            explicit JobStatus(int maxJobs = 0);
             JobStatus(const JobStatus& ref);
+            JobStatus(const JobStatus&& ref);
 
             void finishJob(){ finishJobs(1); }
             void finishJobs(int);

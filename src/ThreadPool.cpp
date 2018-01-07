@@ -209,6 +209,7 @@ namespace threads {
     /**
      * Repeating thread pool
      */
+/*
     RepeatingTaskPool::RepeatingTaskPool(int numThreads) noexcept : pool(nullptr), running(true) {
         pool = new ThreadPool(numThreads);
         this->invokerTaskHandle = new pthread_t;
@@ -251,6 +252,13 @@ namespace threads {
         return nullptr;
     }
 
+    bool RepeatingTaskPool::execute(string taskName, const function<void()> &task, duration<system_clock> delay) {
+        {
+            lock_guard<mutex> (this->taskLock);
+        }
+    }
+
+
     bool RepeatingTaskPool::execute(std::string name, std::function<void()> task, int amount, timespec minRate) {
         return execute(name, task, amount, &minRate);
     }
@@ -264,12 +272,12 @@ namespace threads {
             }
         }
 
-        auto rTask = new RepeatingTask;
+        auto rTask = new impl::RepeatingTask;
         rTask->name = name;
         rTask->amount = amount;
         rTask->runsLeft = amount;
         rTask->minRate = minRate ? timespec{minRate->tv_sec, minRate->tv_nsec} : timespec{0, 0};
-        rTask->task = task;
+        rTask->task = std::move(task);
 
         rTask->taskExecutor = [&, rTask]() {
             if (rTask->canceled || !this->running) {
@@ -329,10 +337,10 @@ namespace threads {
 
     bool RepeatingTaskPool::cancelTask(std::string name) {
         pthread_mutex_lock(&taskLock);
-        RepeatingTask *rtask = nullptr;
-        for (auto it = this->tasks.begin(); it != this->tasks.end(); it++) {
-            if ((*it)->name.compare(name) == 0) {
-                rtask = *it;
+        impl::RepeatingTask *rtask = nullptr;
+        for (auto& task : this->tasks) {
+            if (task->name == name) {
+                rtask = task;
                 break;
             }
         }
@@ -347,30 +355,31 @@ namespace threads {
         return true;
     }
 
-    int RepeatingTaskPool::getTaskCount() {
+    size_t RepeatingTaskPool::getTaskCount() {
         return getTasks().size();
     }
 
-    std::vector<RepeatingTask *> RepeatingTaskPool::getTasks() {
-        vector<RepeatingTask *> out;
+    std::vector<impl::RepeatingTask *> RepeatingTaskPool::getTasks() {
+        vector<impl::RepeatingTask *> out;
         pthread_mutex_lock(&taskLock);
-        for (auto it = this->tasks.begin(); it != this->tasks.end(); it++) out.push_back(*it);
+        for (auto& task : this->tasks) out.push_back(task);
         pthread_mutex_unlock(&taskLock);
         return out;
     }
 
-    int RepeatingTaskPool::getInfinityTaskCount() {
+    size_t RepeatingTaskPool::getInfinityTaskCount() {
         return getInfinityTasks().size();
     }
 
-    std::vector<RepeatingTask *> RepeatingTaskPool::getInfinityTasks() {
-        vector<RepeatingTask *> out;
+    std::vector<impl::RepeatingTask *> RepeatingTaskPool::getInfinityTasks() {
+        vector<impl::RepeatingTask *> out;
         pthread_mutex_lock(&taskLock);
-        for (auto it = this->tasks.begin(); it != this->tasks.end(); it++) {
-            if ((*it)->amount < 0)
-                out.push_back(*it);
+        for(auto& task : this->tasks) {
+            if (task->amount < 0)
+                out.push_back(task);
         }
         pthread_mutex_unlock(&taskLock);
         return out;
     }
+    */
 }

@@ -1,18 +1,14 @@
-//
-// Created by wolverindev on 03.05.17.
-//
-
 #pragma once
 
-
 #include "Thread.h"
-#include "Mutex.h"
 #include "Future.h"
+#include "Mutex.h"
 #include <condition_variable>
 #include <functional>
 #include <vector>
 #include <deque>
 
+#define sc std::chrono
 namespace threads {
     typedef std::function<void()> ThreadPoolTask;
     template <typename _Ret>
@@ -39,8 +35,8 @@ namespace threads {
             void shutdown();
 
             template <typename _Per,typename _CLock>
-            bool wait_for(std::chrono::duration<_Per, _CLock> duration){ return wait_for(std::chrono::system_clock::now() + duration); };
-            bool wait_for(std::chrono::time_point<std::chrono::system_clock> until = std::chrono::time_point<std::chrono::system_clock>());
+            bool wait_for(sc::duration<_Per, _CLock> duration){ return wait_for(sc::system_clock::now() + duration); };
+            bool wait_for(sc::time_point<sc::system_clock> until = std::chrono::time_point<sc::system_clock>());
 
             size_t executingThreads();
             size_t waitingTasks();
@@ -69,40 +65,48 @@ namespace threads {
             int runningThreads = 0;
     };
 
-    struct RepeatingTask {
-        std::string name = "";
-        std::function<void()> task;
-        int amount = -1;
-        int runsLeft = -1;
-        bool canceled = false;
-        timespec lastExecution = {0, 0};
-        bool executing = false;
+    /*
+    namespace impl {
+        struct RepeatingTask {
+            std::string name = "";
+            std::function<void()> task;
+            int amount = -1;
+            int runsLeft = -1;
+            bool canceled = false;
+            timespec lastExecution = {0, 0};
+            bool executing = false;
 
-        timespec minRate = {};
-        std::function<void()> taskExecutor;
-    };
+            timespec minRate = {};
+            std::function<void()> taskExecutor;
+        };
+    }
 
     class RepeatingTaskPool {
         public:
-            RepeatingTaskPool(int numThreads) noexcept;
+            explicit RepeatingTaskPool(int numThreads) noexcept;
             ~RepeatingTaskPool() noexcept;
+
+            bool execute(std::string taskName,const std::function<void()>& task, sc::duration<sc::system_clock> delay = sc::duration<sc::system_clock>());
 
             bool execute(std::string name, std::function<void()> task, int amount, timespec minRate);
             bool execute(std::string name, std::function<void()> task, int amount = -1, const timespec* minRate = nullptr);
             bool cancelTask(std::string name);
 
-            std::vector<RepeatingTask*> getTasks();
-            std::vector<RepeatingTask*> getInfinityTasks();
+            std::vector<impl::RepeatingTask*> getTasks();
+            std::vector<impl::RepeatingTask*> getInfinityTasks();
 
-            int getTaskCount();
-            int getInfinityTaskCount();
+            size_t getTaskCount();
+            size_t getInfinityTaskCount();
         private:
             static void* invokerTask(void* ptrPool);
 
             bool running;
             pthread_t* invokerTaskHandle = nullptr;
             ThreadPool* pool;
-            std::vector<RepeatingTask*> tasks;
-            pthread_mutex_t taskLock = PTHREAD_MUTEX_INITIALIZER;
+            std::deque<impl::RepeatingTask*> tasks;
+            std::mutex taskLock;
     };
+     */
+
+#undef sc
 }

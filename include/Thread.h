@@ -5,13 +5,13 @@
 #else
     #include <windows.h>
 #endif
-#include <thread>
 #include <cxxabi.h>
-#include <memory>
-#include <cassert>
-#include <mutex>
 #include <iostream>
 #include <zconf.h>
+#include <cassert>
+#include <memory>
+#include <thread>
+#include <mutex>
 
 #define THREAD_EXECUTE_LATER    0b00000001
 #define THREAD_DETACHED         0b00000010
@@ -35,61 +35,63 @@ namespace threads {
     }
 
     class Thread;
-    struct ThreadImplBase {
-            friend class Thread;
-        public:
-            ThreadImplBase(uint8_t opMask) : optionMask(opMask) {}
-            ~ThreadImplBase(){ }
+    namespace impl {
+        struct ThreadBase {
+                friend class threads::Thread;
+            public:
+                ThreadBase(uint8_t opMask) : optionMask(opMask) {}
+                ~ThreadBase(){ }
 
-            thread_id native_handle(){ return _pthread; }
+                thread_id native_handle(){ return _pthread; }
 
-            void start(const std::shared_ptr<ThreadImplBase> &selfPtr);
+                void start(const std::shared_ptr<ThreadBase> &selfPtr);
 
-            void detach(std::shared_ptr<ThreadImplBase> selfLock = nullptr);
+                void detach(std::shared_ptr<ThreadBase> selfLock = nullptr);
 
-            void cancel(std::shared_ptr<ThreadImplBase> selfLock = nullptr);
+                void cancel(std::shared_ptr<ThreadBase> selfLock = nullptr);
 
-            int state(){ return _state; }
+                int state(){ return _state; }
 
-            bool operator==(const ThreadImplBase& ref){
-                return ref._pthread == this->_pthread;
-            }
-        private:
+                bool operator==(const ThreadBase& ref){
+                    return ref._pthread == this->_pthread;
+                }
+            private:
 #ifndef WINDOWS
-            static void* threadInvoke(void* ptr);
+                static void* threadInvoke(void* ptr);
 #else
-            static DWORD threadInvoke(LPVOID ptr);
+                static DWORD threadInvoke(LPVOID ptr);
 #endif
 
-        private:
-            uint8_t optionMask = 0;
-            thread_id _pthread = 0;
-            std::shared_ptr<ThreadImplBase> selfLock;
+            private:
+                uint8_t optionMask = 0;
+                thread_id _pthread = 0;
+                std::shared_ptr<ThreadBase> selfLock;
 
 #ifdef WINDOWS
-            HANDLE threadHandle = nullptr;
+                HANDLE threadHandle = nullptr;
 #endif
-            uint8_t _state = ThreadState::INIT;
-            uint8_t returnState;
-            bool detached = false;
+                uint8_t _state = ThreadState::INIT;
+                uint8_t returnState;
+                bool detached = false;
 
-            virtual void run() = 0;
+                virtual void run() = 0;
 
-        private:
-            std::string targetName;
-    };
+            private:
+                std::string targetName;
+        };
 
-    template<typename TypeHolder>
-    struct ThreadImpl : public ThreadImplBase {
-        public:
-            ThreadImpl(uint8_t opMask, TypeHolder &&fn) : ThreadImplBase(opMask), function(std::forward<TypeHolder>(fn)) { }
+        template<typename TypeHolder>
+        struct Thread : public ThreadBase {
+            public:
+                Thread(uint8_t opMask, TypeHolder &&fn) : ThreadBase(opMask), function(std::forward<TypeHolder>(fn)) { }
 
-            TypeHolder function;
-        private:
-            void run() override {
-                function();
-            }
-    };
+                TypeHolder function;
+            private:
+                void run() override {
+                    function();
+                }
+        };
+    }
 
     class Thread {
         public:
@@ -173,13 +175,13 @@ namespace threads {
             }
         private:
             template<typename _Callable>
-            std::shared_ptr<ThreadImpl<_Callable>> _M_make_routine(int opMask, _Callable &&__f) {
+            std::shared_ptr<impl::Thread<_Callable>> _M_make_routine(int opMask, _Callable &&__f) {
                 // Create and allocate full data structure, not base.
-                return std::make_shared<ThreadImpl<_Callable>>(opMask, std::forward<_Callable>(__f));
+                return std::make_shared<impl::Thread<_Callable>>(opMask, std::forward<_Callable>(__f));
             }
 
-            std::shared_ptr<ThreadImplBase> routine;
-            ThreadImplBase* implPtr = nullptr;
+            std::shared_ptr<impl::ThreadBase> routine;
+            impl::ThreadBase* implPtr = nullptr;
     };
 
     namespace self {
@@ -194,6 +196,14 @@ namespace threads {
         template<typename _Rep, typename _Period>
         inline void sleep_for(const std::chrono::duration<_Rep, _Period>& time){
             std::this_thread::sleep_for(time);
+        }
+        template<typename _Rep, typename _Period>
+        inline void sleep_until(const std::chrono::time_point<_Rep, _Period>& time){
+            std::this_thread::sleep_until(time);
+        }
+
+        inline void yield() noexcept {
+            std::this_thread::yield();
         }
     }
 }
