@@ -56,12 +56,14 @@ int main() {
     ThreadPool _pool{1};
 
     auto start = system_clock::now();
+
     for(int index = 0; index < 20; index++)
         _pool.execute([](){
             usleep(100 * 1000);
+            cout << "Executed!" << endl;
         });
 
-    _pool.execute<int>([]() {
+     _pool.execute<int>([]() {
         cout << "execute last task" << endl;
         return 12;
     }).waitAndGetLater([=](int value){
@@ -70,8 +72,24 @@ int main() {
         cout << "needed time: " << duration_cast<milliseconds>(end - start).count() << endl;
     }, -1);
 
+    _pool.executeLater([start](){
+        cout << "Later A!" << endl;
+        auto end = system_clock::now();
+        cout << "needed time 1: " << duration_cast<milliseconds>(end - start).count() << endl;
+    }, system_clock::now() + seconds(2));
+
+    _pool.executeLater([start](){
+        cout << "Later B!" << endl;
+        auto end = system_clock::now();
+        cout << "needed time 4: " << duration_cast<milliseconds>(end - start).count() << endl;
+    }, system_clock::now() + seconds(4));
+
+
     cout << "waiting" << endl;
     _pool.wait_for();
+    auto end = system_clock::now();
+    cout << "needed time 2: " << duration_cast<milliseconds>(end - start).count() << endl;
 
+    cout << "Succeed!" << endl;
     return 0;
 }

@@ -41,12 +41,11 @@ namespace threads {
                 std::thread* laterExecutor = nullptr;
                 int state = FutureState::WORKING;
 
-                explicit FutureHandleData() {
-                    std::cout << "Alloc " << std::endl;
-                }
+                explicit FutureHandleData() { }
                 ~FutureHandleData() {
-                    std::cout << "DeAlloc " << std::endl;
-                    if(laterExecutor && laterExecutor->joinable()) laterExecutor->join();
+                    if(laterExecutor && laterExecutor->joinable())
+                        if(laterExecutor->get_id() != std::this_thread::get_id()) laterExecutor->join();
+                        else laterExecutor->detach();
                     delete laterExecutor;
                 }
         };

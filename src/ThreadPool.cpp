@@ -96,19 +96,38 @@ namespace threads {
                 ThreadPoolTask task;
                 {
                     unique_lock<mutex> lock(this->executorLock);
-                    this->taskCond.wait(lock, [&](){ return !this->running || !this->tasks.empty(); });
+                    system_clock::time_point execTimeout = this->nextExecute;
+                    if(execTimeout.time_since_epoch().count() != 0) {
+                        if(execTimeout <= system_clock::now()) goto testNextExecuteTask; //Test next execute and eg update
+                        this->taskCond.wait_until(lock, execTimeout, [&](){ return !this->running || !this->tasks.empty() || execTimeout != this->nextExecute; });
+                    } else {
+                        this->taskCond.wait(lock, [&](){ return !this->running || !this->tasks.empty() || execTimeout != this->nextExecute; });
+                    }
                     if(!this->running) break;
 
-                    task = std::move(this->tasks.front());
-                    this->tasks.pop_front();
+                    if(!this->tasks.empty()) {
+                        task = std::move(this->tasks.front());
+                        this->tasks.pop_front();
+                    } else {
+                        testNextExecuteTask:
+                        for(const auto& entry : this->laterTasks){
+                            if(entry->time_point <= system_clock::now()) {
+                                task = entry->task;
+                                this->laterTasks.erase(find(this->laterTasks.begin(), this->laterTasks.end(), entry));
+                                goto exeTask;
+                            }
+                        }
+                        this->updateNextExecute();
+                        continue; //Continue loop (no tasks)
+                    }
+
+                    exeTask:;
                 }
 
                 {
                     WorkingHandler worker(this->handleCountLock, this->handingCount);
                     try {
                         task(); //Execute task
-                    } catch (const __cxxabiv1::__forced_unwind&) {
-                        throw;
                     } catch(const std::exception& ex) {
                         std::cerr << "ThreadPool >> Having an exception while executing a task. (What: " << ex.what() << ")" << std::endl;
                     } catch (...){
@@ -168,6 +187,24 @@ namespace threads {
         return true;
     }
 
+    bool ThreadPool::executeLater(const ThreadPoolTask& task, const std::chrono::system_clock::time_point& timepoint) {
+        lock_guard<mutex> lock(this->executorLock);
+        auto ltask = new impl::LaterTask{task, timepoint};
+        this->laterTasks.push_back(ltask);
+        this->updateNextExecute();
+        this->taskCond.notify_one();
+        return true;
+    }
+
+    void ThreadPool::updateNextExecute() {
+        time_point<system_clock> closest;
+        cout <<  this->laterTasks.size() << endl;
+        for(const auto& entry : this->laterTasks)
+            if(closest > entry->time_point || closest.time_since_epoch().count() == 0)
+                closest = entry->time_point;
+        this->nextExecute = closest;
+    }
+
     bool ThreadPool::wait_for(std::chrono::time_point<std::chrono::system_clock> until) {
         if(until.time_since_epoch().count() != 0) {
             unique_lock<mutex> lock(this->taskFinishLock);
@@ -176,7 +213,7 @@ namespace threads {
                 if(!this->running) return true;
 
                 lock_guard<mutex> l2(this->handleCountLock);
-                return this->tasks.empty() && this->handingCount == 0;
+                return this->tasks.empty() && this->laterTasks.empty() && this->handingCount == 0;
             });
         } else {
             unique_lock<mutex> lock(this->taskFinishLock);
@@ -185,7 +222,7 @@ namespace threads {
                 if(!this->running) return true;
 
                 lock_guard<mutex> l2(this->handleCountLock);
-                return this->tasks.empty() && this->handingCount == 0;
+                return this->tasks.empty() && this->laterTasks.empty() && this->handingCount == 0;
             });
             return true;
         }
@@ -205,181 +242,4 @@ namespace threads {
         lock_guard<mutex> l(this->executorLock);
         return this->tasks.size();
     }
-
-    /**
-     * Repeating thread pool
-     */
-/*
-    RepeatingTaskPool::RepeatingTaskPool(int numThreads) noexcept : pool(nullptr), running(true) {
-        pool = new ThreadPool(numThreads);
-        this->invokerTaskHandle = new pthread_t;
-        pthread_create(this->invokerTaskHandle, nullptr, RepeatingTaskPool::invokerTask, this);
-    }
-
-    RepeatingTaskPool::~RepeatingTaskPool() noexcept {
-        this->running = false;
-        if (this->pool) {
-            delete this->pool;
-            this->pool = nullptr;
-        }
-        if (this->invokerTaskHandle) {
-            pthread_cancel(*this->invokerTaskHandle);
-            pthread_join(*invokerTaskHandle, nullptr);
-            invokerTaskHandle = nullptr;
-        }
-    }
-
-    void *RepeatingTaskPool::invokerTask(void *ptrPool) {
-        auto pool = (RepeatingTaskPool *) ptrPool;
-        timespec currentTime{};
-
-        while (pool && pool->running) {
-            clock_gettime(CLOCK_REALTIME, &currentTime);
-
-            pthread_mutex_lock(&pool->taskLock);
-            for (auto it = pool->tasks.begin(); it != pool->tasks.end(); it++) {
-                if (!(*it)->executing && !(*it)->canceled && ((*it)->minRate.tv_sec != 0 || (*it)->minRate.tv_nsec != 0)) {
-                    if ((currentTime - (*it)->lastExecution) > (*it)->minRate) {
-                        (*it)->lastExecution = currentTime;
-                        (*it)->executing = true;
-                        pool->pool->execute((*it)->taskExecutor);
-                    }
-                }
-            }
-            pthread_mutex_unlock(&pool->taskLock);
-            std::this_thread::sleep_for(std::chrono::nanoseconds(50));
-        }
-        return nullptr;
-    }
-
-    bool RepeatingTaskPool::execute(string taskName, const function<void()> &task, duration<system_clock> delay) {
-        {
-            lock_guard<mutex> (this->taskLock);
-        }
-    }
-
-
-    bool RepeatingTaskPool::execute(std::string name, std::function<void()> task, int amount, timespec minRate) {
-        return execute(name, task, amount, &minRate);
-    }
-
-    bool RepeatingTaskPool::execute(std::string name, std::function<void()> task, int amount, const timespec *minRate) {
-        pthread_mutex_lock(&taskLock);
-        for (auto it = this->tasks.begin(); it != this->tasks.end(); it++) {
-            if ((*it)->name.compare(name) == 0) {
-                pthread_mutex_unlock(&taskLock);
-                return false;
-            }
-        }
-
-        auto rTask = new impl::RepeatingTask;
-        rTask->name = name;
-        rTask->amount = amount;
-        rTask->runsLeft = amount;
-        rTask->minRate = minRate ? timespec{minRate->tv_sec, minRate->tv_nsec} : timespec{0, 0};
-        rTask->task = std::move(task);
-
-        rTask->taskExecutor = [&, rTask]() {
-            if (rTask->canceled || !this->running) {
-                rTask->executing = false;
-                delete rTask;
-                return;
-            }
-            if (!rTask->executing) return;
-
-            bool removeTaskAndDelete = false;
-            try {
-                rTask->task();
-                if (rTask->amount > 0) {
-                    if (rTask->runsLeft > 0) {
-                        rTask->runsLeft--;
-                    } else {
-                        removeTaskAndDelete = true;
-                    }
-                }
-                if (!removeTaskAndDelete) {
-                    if (rTask->minRate.tv_sec == 0 && rTask->minRate.tv_nsec == 0) { //Directly executing
-                        clock_gettime(CLOCK_REALTIME, &rTask->lastExecution);
-                        rTask->executing = true;
-                        pool->execute(rTask->taskExecutor);
-                        return;
-                    }
-                }
-            } catch (std::exception &ex) {
-                std::cerr << "Cant run repeating task (" << ex.what() << ")" << std::endl;
-                removeTaskAndDelete = true;
-            } catch (...) {
-                std::cerr << "Cant run repeating task" << std::endl;
-                removeTaskAndDelete = true;
-            }
-
-            if (removeTaskAndDelete) {
-                pthread_mutex_lock(&this->taskLock);
-                auto f = std::find(this->tasks.begin(), this->tasks.end(), rTask);
-                if (f != this->tasks.end())
-                    this->tasks.erase(std::find(this->tasks.begin(), this->tasks.end(), rTask));
-                pthread_mutex_unlock(&this->taskLock);
-                rTask->canceled = true;
-                rTask->executing = false;
-                delete rTask;
-                return;
-            }
-            rTask->executing = false;
-        };
-        clock_gettime(CLOCK_REALTIME, &rTask->lastExecution);
-        rTask->executing = true;
-        pool->execute(rTask->taskExecutor);
-        tasks.push_back(rTask);
-        pthread_mutex_unlock(&taskLock);
-
-        return true;
-    }
-
-    bool RepeatingTaskPool::cancelTask(std::string name) {
-        pthread_mutex_lock(&taskLock);
-        impl::RepeatingTask *rtask = nullptr;
-        for (auto& task : this->tasks) {
-            if (task->name == name) {
-                rtask = task;
-                break;
-            }
-        }
-        if (!rtask || rtask->canceled) {
-            pthread_mutex_unlock(&taskLock);
-            return false;
-        }
-
-        tasks.erase(std::find(tasks.begin(), tasks.end(), rtask));
-        rtask->canceled = true;
-        pthread_mutex_unlock(&taskLock);
-        return true;
-    }
-
-    size_t RepeatingTaskPool::getTaskCount() {
-        return getTasks().size();
-    }
-
-    std::vector<impl::RepeatingTask *> RepeatingTaskPool::getTasks() {
-        vector<impl::RepeatingTask *> out;
-        pthread_mutex_lock(&taskLock);
-        for (auto& task : this->tasks) out.push_back(task);
-        pthread_mutex_unlock(&taskLock);
-        return out;
-    }
-
-    size_t RepeatingTaskPool::getInfinityTaskCount() {
-        return getInfinityTasks().size();
-    }
-
-    std::vector<impl::RepeatingTask *> RepeatingTaskPool::getInfinityTasks() {
-        vector<impl::RepeatingTask *> out;
-        pthread_mutex_lock(&taskLock);
-        for(auto& task : this->tasks) {
-            if (task->amount < 0)
-                out.push_back(task);
-        }
-        pthread_mutex_unlock(&taskLock);
-        return out;
-    }
-    */
 }

@@ -14,6 +14,13 @@ namespace threads {
     template <typename _Ret>
     using TypedThreadPoolTask = std::function<_Ret()>;
 
+    namespace impl {
+        struct LaterTask {
+            const ThreadPoolTask task;
+            const sc::system_clock::time_point time_point;
+        };
+    }
+
     class ThreadPool {
         public:
             explicit ThreadPool(int numThreads);
@@ -32,11 +39,24 @@ namespace threads {
                 return result;
             }
 
+
+            bool executeLater(const ThreadPoolTask&, const sc::system_clock::time_point&);
+
+            template <typename T>
+            Future<T> executeLater(const TypedThreadPoolTask<T>& fn, const sc::system_clock::time_point& time_point) {
+                Future<T> result;
+                if(!executeLater([result, fn](){
+                    result.executionSucceed(fn());
+                    result.waitForLaterExecute();
+                }, time_point)) result.executionFailed();
+                return result;
+            }
+
             void shutdown();
 
             template <typename _Per,typename _CLock>
             bool wait_for(sc::duration<_Per, _CLock> duration){ return wait_for(sc::system_clock::now() + duration); };
-            bool wait_for(sc::time_point<sc::system_clock> until = std::chrono::time_point<sc::system_clock>());
+            bool wait_for(sc::system_clock::time_point until = sc::system_clock::time_point());
 
             size_t executingThreads();
             size_t waitingTasks();
@@ -46,6 +66,7 @@ namespace threads {
             Thread* spawnNewThread();
             void threadExecutor();
             void threadDied();
+            void updateNextExecute();
 
             bool running;
 
@@ -54,6 +75,8 @@ namespace threads {
             std::condition_variable taskCond;
             std::condition_variable taskFinishCond;
             std::deque<ThreadPoolTask> tasks;
+            std::deque<impl::LaterTask*> laterTasks;
+            sc::system_clock::time_point nextExecute;
 
             std::mutex handleCountLock;
             size_t handingCount = 0;

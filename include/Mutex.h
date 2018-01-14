@@ -5,12 +5,42 @@
 #include <functional>
 #include <memory>
 #include <cxxabi.h>
+#include <cassert>
 
 namespace threads {
     struct MutexData {
         pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
         pthread_t threadId = 0;
         size_t lockCount = 0;
+    };
+
+    /// Assume the calling thread has already obtained mutex ownership
+    /// and manage it.
+    struct adopt_lock_t { };
+
+    /// Tag used to make a scoped lock take ownership of a locked mutex.
+    constexpr adopt_lock_t	adopt_lock { };
+
+    template<typename _Mutex>
+    class lock_guard
+    {
+        public:
+            typedef _Mutex mutex_type;
+
+            explicit lock_guard(mutex_type& __m) : _M_device(__m)
+            { _M_device.lock(); }
+
+            lock_guard(mutex_type& __m, adopt_lock_t) : _M_device(__m)
+            { } // calling thread owns mutex
+
+            ~lock_guard()
+            { _M_device.unlock(); }
+
+            lock_guard(const lock_guard&) = delete;
+            lock_guard& operator=(const lock_guard&) = delete;
+
+        private:
+            mutex_type&  _M_device;
     };
 
     class Mutex {
@@ -63,7 +93,7 @@ namespace threads {
 
             template <typename _Callable, typename... _Args>
             void execute(_Callable&& __f, _Args... __args){
-                std::lock_guard<threads::Mutex> lock(*this);
+                lock_guard<threads::Mutex> lock(*this);
                 __f(__args...);
             }
 
@@ -78,5 +108,6 @@ namespace threads {
         private:
             std::shared_ptr<MutexData> mutex;
     };
-    typedef std::lock_guard<threads::Mutex> MutexLock;
+
+    typedef lock_guard<threads::Mutex> MutexLock;
 }
