@@ -2,12 +2,12 @@ cmake_minimum_required(VERSION 3.2)
 project(ThreadPool)
 
 set(CMAKE_BUILD_TYPE Debug)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11 -m64 -fpermissive")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11 -m64 -fpermissive -fPIC")
 add_definitions(-D_GLIBCXX_USE_CXX11_ABI=0)
 #add_definitions(-DWINDOWS)
 
 set(TEST main.cpp include/Debug.h)
-set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp)
+set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp src/Scheduler.cpp)
 set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h include/Future.h include/JobStatusHandler.h)
 
 # Create shared library

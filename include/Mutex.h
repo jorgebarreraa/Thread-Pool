@@ -6,6 +6,7 @@
 #include <memory>
 #include <cxxabi.h>
 #include <cassert>
+#include <mutex>
 
 namespace threads {
     struct MutexData {
@@ -14,33 +15,22 @@ namespace threads {
         size_t lockCount = 0;
     };
 
-    /// Assume the calling thread has already obtained mutex ownership
-    /// and manage it.
-    struct adopt_lock_t { };
-
-    /// Tag used to make a scoped lock take ownership of a locked mutex.
-    constexpr adopt_lock_t	adopt_lock { };
-
     template<typename _Mutex>
     class lock_guard
     {
         public:
             typedef _Mutex mutex_type;
 
-            explicit lock_guard(mutex_type& __m) : _M_device(__m)
-            { _M_device.lock(); }
+            explicit lock_guard(mutex_type& __m, bool lock = true) : _M_device(__m), lock(lock) { if(lock) _M_device.lock(); }
 
-            lock_guard(mutex_type& __m, adopt_lock_t) : _M_device(__m)
-            { } // calling thread owns mutex
-
-            ~lock_guard()
-            { _M_device.unlock(); }
+            ~lock_guard() { if(lock) _M_device.unlock(); }
 
             lock_guard(const lock_guard&) = delete;
             lock_guard& operator=(const lock_guard&) = delete;
 
         private:
             mutex_type&  _M_device;
+            bool lock;
     };
 
     class Mutex {
@@ -86,7 +76,10 @@ namespace threads {
                 auto state = pthread_mutex_trylock(&mutex->mutex);
 
                 if(state == EBUSY)
-                    if(mutex->threadId == pthread_self()) return true;
+                    if(mutex->threadId == pthread_self()) {
+                        mutex->lockCount++;
+                        return true;
+                    }
 
                 return state;
             }

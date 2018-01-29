@@ -36,6 +36,7 @@ namespace threads {
             public:
                 std::unique_ptr<T> object = nullptr;
                 std::mutex lock{};
+                std::string errorMessage;
                 std::condition_variable cv{};
                 std::vector<std::function<void(T *)>> waiting;
                 std::thread* laterExecutor = nullptr;
@@ -121,14 +122,18 @@ namespace threads {
                 _data->cv.notify_all();
             }
 
-            void executionFailed() const {
+            void executionFailed(std::string errorMessage = "") const {
                 std::lock_guard<std::mutex> lock(_data->lock);
 
                 if(FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Already having a result!");
                 _data->state = FutureState::FAILED;
+                _data->errorMessage = errorMessage;
                 _data->cv.notify_all();
             }
 
+            std::string errorMegssage() const {
+                return _data->errorMessage;
+            }
 
             int state() const {
                 return _data->state;
@@ -176,17 +181,17 @@ namespace threads {
             }
 
             T* waitAndGet(TIMEOUT) const {
-                if(this->wait(timeout)) return this->get();
+                if(this->wait(timeout)) return this->succeeded() ? this->get() : nullptr;
                 return nullptr;
             }
 
             T waitAndGet(T _default, TIMEOUT) const {
-                if(this->wait(timeout)) return *this->get();
+                if(this->wait(timeout)) return this->succeeded() ? *this->get() : _default;
                 return _default;
             }
 
             T& waitAndGetR(T& _default, TIMEOUT) const {
-                if(this->wait(timeout)) return *this->get();
+                if(this->wait(timeout)) return this->succeeded() ? *this->get() : _default;
                 return _default;
             }
 
@@ -205,14 +210,14 @@ namespace threads {
                                 copy._data->waiting.clear();
                             }
                             for(const auto& f : fnCopy)
-                                f(copy.get());
+                                f(copy.succeeded() ? (copy.get()) : (nullptr));
                         });
                     }
                     _data->waiting.push_back(fn);
                 } else {
                     std::thread([copy, fn, timeout](){
                         if(copy.wait(timeout))
-                            fn(copy.get());
+                            fn(copy.succeeded() ? (copy.get()) : (nullptr));
                         else
                             fn(nullptr);
                     }).detach();

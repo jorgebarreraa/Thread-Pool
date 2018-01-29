@@ -52,7 +52,10 @@ void testFuture(){
     cout << "result " << num << " - " << x << endl;
 }
 
-int main() {
+void testLasterExecute() {
+    threads::Future<int> future;
+    future.executionFailed("test");
+
     ThreadPool _pool{1};
 
     auto start = system_clock::now();
@@ -63,7 +66,7 @@ int main() {
             cout << "Executed!" << endl;
         });
 
-     _pool.execute<int>([]() {
+    _pool.execute<int>([]() {
         cout << "execute last task" << endl;
         return 12;
     }).waitAndGetLater([=](int value){
@@ -72,7 +75,7 @@ int main() {
         cout << "needed time: " << duration_cast<milliseconds>(end - start).count() << endl;
     }, -1);
 
-    _pool.executeLater([start](){
+    auto taskA = _pool.executeLater([start](){
         cout << "Later A!" << endl;
         auto end = system_clock::now();
         cout << "needed time 1: " << duration_cast<milliseconds>(end - start).count() << endl;
@@ -85,11 +88,24 @@ int main() {
     }, system_clock::now() + seconds(4));
 
 
+    _pool.cancelExecute(taskA);
     cout << "waiting" << endl;
     _pool.wait_for();
     auto end = system_clock::now();
     cout << "needed time 2: " << duration_cast<milliseconds>(end - start).count() << endl;
 
     cout << "Succeed!" << endl;
+}
+
+int main() {
+    threads::Scheduler scheduler(4);
+
+    int index = 0;
+    scheduler.schedule("test", [&scheduler, &index](){
+        cout << "executed " << index << endl;
+        index++;
+    }, seconds(1), 5);
+
+    threads::self::sleep_for(seconds(10));
     return 0;
 }

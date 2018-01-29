@@ -114,6 +114,7 @@ namespace threads {
                             if(entry->time_point <= system_clock::now()) {
                                 task = entry->task;
                                 this->laterTasks.erase(find(this->laterTasks.begin(), this->laterTasks.end(), entry));
+                                delete entry;
                                 goto exeTask;
                             }
                         }
@@ -187,22 +188,35 @@ namespace threads {
         return true;
     }
 
-    bool ThreadPool::executeLater(const ThreadPoolTask& task, const std::chrono::system_clock::time_point& timepoint) {
+    tracking_id ThreadPool::executeLater(const ThreadPoolTask& task, const std::chrono::system_clock::time_point& timepoint) {
         lock_guard<mutex> lock(this->executorLock);
         auto ltask = new impl::LaterTask{task, timepoint};
         this->laterTasks.push_back(ltask);
         this->updateNextExecute();
         this->taskCond.notify_one();
+        return reinterpret_cast<tracking_id>(ltask);
+    }
+
+    bool ThreadPool::cancelExecute(tracking_id ptr) {
+        auto task = reinterpret_cast<impl::LaterTask *>(ptr);
+
+        lock_guard<mutex> lock(this->executorLock);
+        auto found = std::find(this->laterTasks.begin(), this->laterTasks.end(), task);
+        if(found == this->laterTasks.end()) return false;
+
+        this->laterTasks.erase(found);
+        this->updateNextExecute();
+        this->taskCond.notify_one(); //I guess we don't need this but i don't care :)
+        delete task;
         return true;
     }
 
     void ThreadPool::updateNextExecute() {
         time_point<system_clock> closest;
-        cout <<  this->laterTasks.size() << endl;
         for(const auto& entry : this->laterTasks)
             if(closest > entry->time_point || closest.time_since_epoch().count() == 0)
                 closest = entry->time_point;
-        this->nextExecute = closest;
+        this->nextExecute = closest.time_since_epoch().count() == 0 && !this->laterTasks.empty() ? system_clock::time_point() + seconds(1) : closest;
     }
 
     bool ThreadPool::wait_for(std::chrono::time_point<std::chrono::system_clock> until) {

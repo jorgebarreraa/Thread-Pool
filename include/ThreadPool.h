@@ -7,6 +7,7 @@
 #include <functional>
 #include <vector>
 #include <deque>
+#include <map>
 
 #define sc std::chrono
 namespace threads {
@@ -16,11 +17,14 @@ namespace threads {
 
     namespace impl {
         struct LaterTask {
+            LaterTask(const ThreadPoolTask &task, const sc::system_clock::time_point &time_point) : task(task), time_point(time_point) {}
+
             const ThreadPoolTask task;
             const sc::system_clock::time_point time_point;
         };
     }
 
+    typedef uintptr_t tracking_id;
     class ThreadPool {
         public:
             explicit ThreadPool(int numThreads);
@@ -40,7 +44,8 @@ namespace threads {
             }
 
 
-            bool executeLater(const ThreadPoolTask&, const sc::system_clock::time_point&);
+            tracking_id executeLater(const ThreadPoolTask&, const sc::system_clock::time_point&);
+            bool cancelExecute(tracking_id);
 
             template <typename T>
             Future<T> executeLater(const TypedThreadPoolTask<T>& fn, const sc::system_clock::time_point& time_point) {
@@ -88,6 +93,43 @@ namespace threads {
             int runningThreads = 0;
     };
 
+    class Scheduler;
+    struct SchedulerTask {
+        SchedulerTask() = default;
+        Scheduler* scheduler;
+        threads::Mutex lock;
+
+        std::string name;
+        std::function<void()> executor;
+        std::function<void()> warpedExecutor;
+        std::chrono::microseconds frequency;
+        size_t circles;
+        size_t circlesLeft;
+
+        tracking_id current_task;
+        std::chrono::high_resolution_clock::time_point last_execute;
+    };
+    typedef std::shared_ptr<SchedulerTask> SchedulingTask;
+
+    class Scheduler {
+        public:
+            explicit Scheduler(size_t);
+            ~Scheduler();
+
+            ThreadPool* executor() { return this->_executor; }
+
+            SchedulingTask schedule(const std::string& name, const std::function<void()>& task, const std::chrono::microseconds& frequency, size_t circles = 0 /* unlimited */);
+
+            SchedulingTask task(const std::string& name);
+
+            bool cancelTask(const std::string& name);
+        private:
+            inline void executeTask(const std::shared_ptr<SchedulerTask>&);
+
+            ThreadPool* _executor = nullptr;
+            threads::Mutex tasks_lock;
+            std::deque<std::shared_ptr<SchedulerTask>> tasks_pending;
+    };
     /*
     namespace impl {
         struct RepeatingTask {
