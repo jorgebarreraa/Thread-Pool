@@ -27,7 +27,7 @@ namespace threads {
     typedef uintptr_t tracking_id;
     class ThreadPool {
         public:
-            explicit ThreadPool(int numThreads);
+            explicit ThreadPool(size_t numThreads, const std::string& thread_prefix = "pool executor ");
             //explicit ThreadPool(int minThreads, int maxThreads); TODO here
             ~ThreadPool();
 
@@ -66,6 +66,11 @@ namespace threads {
             size_t executingThreads();
             size_t waitingTasks();
             size_t executingTasks();
+
+            size_t threadCount();
+            size_t setThreads(size_t);
+            size_t increaseThreads(size_t num = 1);
+            size_t decreaseThreads(size_t num = 1);
         private:
             void initializeThreads();
             Thread* spawnNewThread();
@@ -73,7 +78,9 @@ namespace threads {
             void threadDied();
             void updateNextExecute();
 
+            std::string thread_prefix;
             bool running;
+            bool ereaseThreads;
 
             std::mutex executorLock;
             std::mutex taskFinishLock;
@@ -88,9 +95,7 @@ namespace threads {
 
             Mutex threadLock;
             std::vector<Thread*> threads;
-            int minThreads;
-            int maxThreads;
-            int runningThreads = 0;
+            size_t thread_count;
     };
 
     class Scheduler;
@@ -113,7 +118,7 @@ namespace threads {
 
     class Scheduler {
         public:
-            explicit Scheduler(size_t);
+            explicit Scheduler(size_t, const std::string& thread_prefix = "scheduler");
             ~Scheduler();
 
             ThreadPool* executor() { return this->_executor; }
@@ -125,6 +130,8 @@ namespace threads {
             bool cancelTask(const std::string& name);
         private:
             inline void executeTask(const std::shared_ptr<SchedulerTask>&);
+
+            std::string name;
 
             ThreadPool* _executor = nullptr;
             threads::Mutex tasks_lock;

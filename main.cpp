@@ -97,8 +97,14 @@ void testLasterExecute() {
     cout << "Succeed!" << endl;
 }
 
-int main() {
+void testScheduler() {
     threads::Scheduler scheduler(4);
+
+    threads::Mutex lock;
+    {
+        threads::Mutex* x = nullptr;
+        threads::MutexLock xy(x);
+    }
 
     int index = 0;
     scheduler.schedule("test", [&scheduler, &index](){
@@ -107,5 +113,22 @@ int main() {
     }, seconds(1), 5);
 
     threads::self::sleep_for(seconds(10));
+}
+
+int main() {
+    threads::ThreadPool pool{4};
+
+    pool.decreaseThreads(2);
+
+    auto beg = system_clock::now();
+    for(int i = 0; i < 16; i++){
+        pool.execute([](){
+            threads::self::sleep_for(seconds(1));
+            cout << "one done" << endl;
+        });
+    }
+    pool.wait_for();
+    cout << "All done! (Threads: " << pool.threadCount() << ")" << endl;
+    cout << "Time: " << duration_cast<milliseconds>(system_clock::now() - beg).count() << endl;
     return 0;
 }

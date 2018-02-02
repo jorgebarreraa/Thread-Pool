@@ -26,7 +26,7 @@ inline bool operator>(const timespec &a, const timespec &b) {
 }
 
 namespace threads {
-    ThreadPool::ThreadPool(int numThreads) : minThreads(numThreads), maxThreads(numThreads) {
+    ThreadPool::ThreadPool(size_t numThreads, const std::string& thread_prefix) : thread_count(numThreads), thread_prefix(thread_prefix) {
         initializeThreads();
     }
 
@@ -55,10 +55,10 @@ namespace threads {
     void ThreadPool::initializeThreads() {
         this->running = true;
         threadLock.execute([&]() {
-            while (threads.size() < this->minThreads) {
+            while (threads.size() < this->thread_count) {
                 auto thread = spawnNewThread();
                 threads.push_back(thread);
-                thread->execute().name("Thread #" + to_string(threads.size()));
+                thread->execute().name(this->thread_prefix + to_string(threads.size()));
             }
         });
     }
@@ -99,22 +99,38 @@ namespace threads {
                     system_clock::time_point execTimeout = this->nextExecute;
                     if(execTimeout.time_since_epoch().count() != 0) {
                         if(execTimeout <= system_clock::now()) goto testNextExecuteTask; //Test next execute and eg update
-                        this->taskCond.wait_until(lock, execTimeout, [&](){ return !this->running || !this->tasks.empty() || execTimeout != this->nextExecute; });
+                        this->taskCond.wait_until(lock, execTimeout, [&](){ return !this->running || this->ereaseThreads || !this->tasks.empty() || execTimeout != this->nextExecute; });
                     } else {
-                        this->taskCond.wait(lock, [&](){ return !this->running || !this->tasks.empty() || execTimeout != this->nextExecute; });
+                        this->taskCond.wait(lock, [&](){ return !this->running || this->ereaseThreads || !this->tasks.empty() || execTimeout != this->nextExecute; });
                     }
                     if(!this->running) break;
+                    if(this->ereaseThreads) {
+                        threads::MutexLock l(this->threadLock);
+                        if(this->threads.size() > this->thread_count) {
+                            thread_id ownThread = pthread_self();
+                            Thread* threadHandle = nullptr;
+                            for (auto &elm : this->threads)
+                                if (*elm == ownThread) threadHandle = elm;
+                            threads.erase(std::find(threads.begin(), threads.end(), threadHandle));
+                            break;
+                        } else this->ereaseThreads = false;
+                    }
 
                     if(!this->tasks.empty()) {
                         task = std::move(this->tasks.front());
                         this->tasks.pop_front();
                     } else {
                         testNextExecuteTask:
-                        for(const auto& entry : this->laterTasks){
+                        for(auto entry : this->laterTasks){
                             if(entry->time_point <= system_clock::now()) {
                                 task = entry->task;
-                                this->laterTasks.erase(find(this->laterTasks.begin(), this->laterTasks.end(), entry));
-                                delete entry;
+                                auto found = find(this->laterTasks.begin(), this->laterTasks.end(), entry);
+                                if(found == this->laterTasks.end()) {
+                                    std::cerr << "Invalid later task found!" << std::endl;
+                                } else {
+                                    this->laterTasks.erase(found);
+                                    delete entry;
+                                }
                                 goto exeTask;
                             }
                         }
@@ -190,7 +206,7 @@ namespace threads {
 
     tracking_id ThreadPool::executeLater(const ThreadPoolTask& task, const std::chrono::system_clock::time_point& timepoint) {
         lock_guard<mutex> lock(this->executorLock);
-        auto ltask = new impl::LaterTask{task, timepoint};
+        auto ltask = new impl::LaterTask{std::move(task), timepoint};
         this->laterTasks.push_back(ltask);
         this->updateNextExecute();
         this->taskCond.notify_one();
@@ -255,5 +271,33 @@ namespace threads {
     size_t ThreadPool::waitingTasks() {
         lock_guard<mutex> l(this->executorLock);
         return this->tasks.size();
+    }
+
+    size_t ThreadPool::threadCount() {
+        threads::MutexLock lock(this->threadLock);
+        return this->threads.size();
+    }
+
+    size_t ThreadPool::increaseThreads(size_t num) {
+        threads::MutexLock lock(this->threadLock);
+        this->thread_count += num;
+        this->initializeThreads();
+        return this->thread_count;
+    }
+
+    size_t ThreadPool::decreaseThreads(size_t num) {
+        threads::MutexLock lock(this->threadLock);
+        if(num > this->thread_count) this->thread_count = 0;
+        else this->thread_count -= num;
+
+        this->ereaseThreads = true;
+        return this->thread_count;
+    }
+
+    size_t ThreadPool::setThreads(size_t num) {
+        threads::MutexLock lock(this->threadLock);
+        if(num > this->thread_count) this->increaseThreads(this->thread_count - num);
+        else if(num < this->thread_count) this->decreaseThreads(this->thread_count - num);
+        return this->thread_count;
     }
 }

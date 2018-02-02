@@ -26,8 +26,8 @@ inline bool operator>(const timespec &a, const timespec &b) {
 }
 
 namespace threads {
-    Scheduler::Scheduler(size_t thread) {
-        this->_executor = new ThreadPool(thread);
+    Scheduler::Scheduler(size_t thread, const std::string& thread_prefix) : name(thread_prefix) {
+        this->_executor = new ThreadPool(thread, thread_prefix);
     }
 
     Scheduler::~Scheduler() {
@@ -113,6 +113,6 @@ namespace threads {
             this->_executor->cancelExecute(task->current_task);
             task->current_task = 0;
         }
-        return nullptr;
+        return true;
     }
 }

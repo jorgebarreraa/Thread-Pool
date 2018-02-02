@@ -22,7 +22,7 @@ namespace threads {
             typedef _Mutex mutex_type;
 
             explicit lock_guard(mutex_type& __m, bool lock = true) : _M_device(__m), lock(lock) { if(lock) _M_device.lock(); }
-
+            explicit lock_guard(mutex_type* __m, bool lock = true) : _M_device(*__m), lock(lock) { if(!__m) this->lock = false; if(this->lock) _M_device.lock(); }
             ~lock_guard() { if(lock) _M_device.unlock(); }
 
             lock_guard(const lock_guard&) = delete;
@@ -42,10 +42,12 @@ namespace threads {
 
             explicit Mutex(Mutex& ref) : mutex(ref.mutex) {}
             explicit Mutex(const Mutex& ref) : mutex(ref.mutex) {}
-            explicit Mutex(Mutex&& ref) : mutex(ref.mutex) {}
+            explicit Mutex(Mutex&& ref) : mutex(std::move(ref.mutex)) {}
+            explicit Mutex(const Mutex&& ref) : mutex(ref.mutex) {}
 
             int lock(){
                 assert(mutex);
+                auto mutex = this->mutex;
                 if(mutex->lockCount > 0){
                     if(mutex->threadId == pthread_self()){
                         mutex->lockCount++;
@@ -62,6 +64,7 @@ namespace threads {
 
             int unlock(){
                 assert(mutex);
+                auto mutex = this->mutex;
                 if(mutex->lockCount > 0){
                     if(mutex->threadId == pthread_self()){
                         mutex->lockCount--;
@@ -73,6 +76,7 @@ namespace threads {
 
             int tryLock(){
                 assert(mutex);
+                auto mutex = this->mutex;
                 auto state = pthread_mutex_trylock(&mutex->mutex);
 
                 if(state == EBUSY)
@@ -92,6 +96,10 @@ namespace threads {
 
             threads::Mutex& operator=(const threads::Mutex& other){
                 mutex = other.mutex;
+                return *this;
+            }
+            threads::Mutex& operator=(threads::Mutex&& other){
+                mutex = std::move(other.mutex);
                 return *this;
             }
 
