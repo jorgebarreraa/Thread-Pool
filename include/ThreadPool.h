@@ -28,6 +28,10 @@ namespace threads {
     class ThreadPool {
         public:
             explicit ThreadPool(size_t numThreads, const std::string& thread_prefix = "pool executor ");
+            ThreadPool(ThreadPool&) = delete;
+            ThreadPool(ThreadPool&&) = delete;
+            ThreadPool(const ThreadPool&) = delete;
+            ThreadPool(const ThreadPool&&) = delete;
             //explicit ThreadPool(int minThreads, int maxThreads); TODO here
             ~ThreadPool();
 
@@ -80,7 +84,7 @@ namespace threads {
 
             std::string thread_prefix;
             bool running;
-            bool ereaseThreads;
+            bool eraseThreads;
 
             std::mutex executorLock;
             std::mutex taskFinishLock;

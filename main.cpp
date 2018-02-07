@@ -116,19 +116,22 @@ void testScheduler() {
 }
 
 int main() {
-    threads::ThreadPool pool{4};
+    threads::Scheduler scheduler(4);
 
-    pool.decreaseThreads(2);
-
-    auto beg = system_clock::now();
-    for(int i = 0; i < 16; i++){
-        pool.execute([](){
-            threads::self::sleep_for(seconds(1));
-            cout << "one done" << endl;
-        });
+    threads::Mutex lock;
+    {
+        threads::Mutex* x = nullptr;
+        threads::MutexLock xy(x);
     }
-    pool.wait_for();
-    cout << "All done! (Threads: " << pool.threadCount() << ")" << endl;
-    cout << "Time: " << duration_cast<milliseconds>(system_clock::now() - beg).count() << endl;
+
+    int index = 0;
+    scheduler.schedule("test", [&scheduler, &index](){
+        cout << "executed " << index << endl;
+        index++;
+        threads::self::sleep_for(seconds(1) + milliseconds(4));
+        cout << "freed!" << endl;
+    }, seconds(1), 5);
+
+    threads::self::sleep_for(seconds(10));
     return 0;
 }

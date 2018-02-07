@@ -132,15 +132,15 @@ namespace threads {
             catch(const std::exception& ex){
                 cerr << "std::exception reached thread root. what() -> " << ex.what() << endl;
                 STOPPED(3);
-                throw;
+                std::rethrow_exception(std::current_exception());
             } catch(const char* ex){
                 cerr << "const char* reached thread root. what -> " << ex << endl;
                 STOPPED(4);
-                throw;
+                std::rethrow_exception(std::current_exception());
             }catch(...){
                 cerr << "An unknows exception reached thread root." << endl;
                 STOPPED(2);
-                throw;
+                std::rethrow_exception(std::current_exception());
             }
 
 #ifndef WINDOWS

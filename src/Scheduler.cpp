@@ -56,6 +56,10 @@ namespace threads {
 
             MutexLock _lock(_this->lock);
             try {
+                auto curr = high_resolution_clock::now();
+                if(_this->last_execute + _this->frequency < curr - milliseconds(5)) { //5ms tolerance
+                    curr -= curr - (_this->last_execute + _this->frequency);
+                }
                 _this->last_execute = high_resolution_clock::now();
                 _this->executor();
                 _this->current_task = 0;

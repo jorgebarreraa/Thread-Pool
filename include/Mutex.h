@@ -69,6 +69,7 @@ namespace threads {
                     if(mutex->threadId == pthread_self()){
                         mutex->lockCount--;
                         if(mutex->lockCount == 0) return pthread_mutex_unlock(&mutex->mutex);
+                        return 0;
                     }
                 }
                 return pthread_mutex_unlock(&mutex->mutex);
