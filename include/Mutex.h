@@ -89,12 +89,6 @@ namespace threads {
                 return state;
             }
 
-            template <typename _Callable, typename... _Args>
-            void execute(_Callable&& __f, _Args... __args){
-                lock_guard<threads::Mutex> lock(*this);
-                __f(__args...);
-            }
-
             threads::Mutex& operator=(const threads::Mutex& other){
                 mutex = other.mutex;
                 return *this;

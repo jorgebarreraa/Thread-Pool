@@ -39,8 +39,8 @@ namespace threads {
         struct ThreadBase {
                 friend class threads::Thread;
             public:
-                ThreadBase(uint8_t opMask) : optionMask(opMask) {}
-                ~ThreadBase(){ }
+                explicit ThreadBase(uint8_t opMask) : optionMask(opMask) {}
+                ~ThreadBase() = default;
 
                 thread_id native_handle(){ return _pthread; }
 
@@ -71,7 +71,7 @@ namespace threads {
                 HANDLE threadHandle = nullptr;
 #endif
                 uint8_t _state = ThreadState::INIT;
-                uint8_t returnState;
+                uint8_t returnState{0};
                 bool detached = false;
 
                 virtual void run() = 0;
@@ -95,22 +95,23 @@ namespace threads {
 
     class Thread {
         public:
-            //static Thread current();
-
             Thread() = delete;
 
-            Thread(nullptr_t) : routine(nullptr) {}
+            explicit Thread(nullptr_t) : routine(nullptr) {}
 
-            Thread(Thread& ref) : routine(ref.routine), implPtr(ref.routine.get()) { }
+            Thread(Thread& ref) : routine(ref.routine) { }
 
             Thread(const Thread& ref) : routine(ref.routine) { }
 
             Thread(Thread&& mov) : routine(mov.routine) { }
 
+            ~Thread(){
+                routine.reset();
+            }
+
             template<typename Callable, typename... Args>
             explicit Thread(int optionMask, Callable&& fn, Args&&... args) : routine(nullptr) {
                 routine = _M_make_routine(optionMask, std::__bind_simple(std::forward<Callable>(fn), std::forward<Args>(args)...));
-                implPtr = routine.get();
                 if((routine->optionMask & THREAD_EXECUTE_LATER) == 0) routine->start(routine);
             }
 
@@ -181,7 +182,6 @@ namespace threads {
             }
 
             std::shared_ptr<impl::ThreadBase> routine;
-            impl::ThreadBase* implPtr = nullptr;
     };
 
     namespace self {

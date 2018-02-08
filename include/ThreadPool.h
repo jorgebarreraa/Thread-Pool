@@ -82,40 +82,40 @@ namespace threads {
             void threadDied();
             void updateNextExecute();
 
-            std::string thread_prefix;
-            bool running;
-            bool eraseThreads;
+            std::string thread_prefix{};
+            bool running = false;
+            bool eraseThreads = false;
 
-            std::mutex executorLock;
-            std::mutex taskFinishLock;
-            std::condition_variable taskCond;
-            std::condition_variable taskFinishCond;
-            std::deque<ThreadPoolTask> tasks;
-            std::deque<impl::LaterTask*> laterTasks;
-            sc::system_clock::time_point nextExecute;
+            std::mutex executorLock{};
+            std::mutex taskFinishLock{};
+            std::condition_variable taskCond{};
+            std::condition_variable taskFinishCond{};
+            std::deque<ThreadPoolTask> tasks{};
+            std::deque<impl::LaterTask*> laterTasks{};
+            sc::system_clock::time_point nextExecute{};
 
-            std::mutex handleCountLock;
+            std::mutex handleCountLock{};
             size_t handingCount = 0;
 
-            Mutex threadLock;
-            std::vector<Thread*> threads;
-            size_t thread_count;
+            Mutex threadLock{};
+            std::vector<Thread*> threads{};
+            size_t thread_count = 0;
     };
 
     class Scheduler;
     struct SchedulerTask {
         SchedulerTask() = default;
-        Scheduler* scheduler;
-        threads::Mutex lock;
+        Scheduler* scheduler = nullptr;
+        threads::Mutex lock{};
 
-        std::string name;
+        std::string name{};
         std::function<void()> executor;
         std::function<void()> warpedExecutor;
         std::chrono::microseconds frequency;
-        size_t circles;
-        size_t circlesLeft;
+        size_t circles = 0;
+        size_t circlesLeft = 0;
 
-        tracking_id current_task;
+        tracking_id current_task = 0;
         std::chrono::high_resolution_clock::time_point last_execute;
     };
     typedef std::shared_ptr<SchedulerTask> SchedulingTask;
@@ -123,6 +123,10 @@ namespace threads {
     class Scheduler {
         public:
             explicit Scheduler(size_t, const std::string& thread_prefix = "scheduler");
+            Scheduler(Scheduler&) = delete;
+            Scheduler(const Scheduler&) = delete;
+            Scheduler(Scheduler&&) = delete;
+            Scheduler(const Scheduler&&) = delete;
             ~Scheduler();
 
             ThreadPool* executor() { return this->_executor; }
@@ -135,11 +139,11 @@ namespace threads {
         private:
             inline void executeTask(const std::shared_ptr<SchedulerTask>&);
 
-            std::string name;
+            std::string name{};
 
             ThreadPool* _executor = nullptr;
-            threads::Mutex tasks_lock;
-            std::deque<std::shared_ptr<SchedulerTask>> tasks_pending;
+            threads::Mutex tasks_lock{};
+            std::deque<std::shared_ptr<SchedulerTask>> tasks_pending{};
     };
     /*
     namespace impl {

@@ -54,13 +54,13 @@ namespace threads {
 
     void ThreadPool::initializeThreads() {
         this->running = true;
-        threadLock.execute([&]() {
-            while (threads.size() < this->thread_count) {
-                auto thread = spawnNewThread();
-                threads.push_back(thread);
-                thread->execute().name(this->thread_prefix + to_string(threads.size()));
-            }
-        });
+
+        threads::MutexLock lock(threadLock);
+        while (threads.size() < this->thread_count) {
+            auto thread = spawnNewThread();
+            threads.push_back(thread);
+            thread->execute().name(this->thread_prefix + to_string(threads.size()));
+        }
     }
 
     Thread* ThreadPool::spawnNewThread() {
@@ -91,37 +91,39 @@ namespace threads {
             }
 
             while (this->running) {
-                ThreadPoolTask task;
+                ThreadPoolTask task{};
                 {
                     unique_lock<mutex> lock(this->executorLock);
                     system_clock::time_point execTimeout = this->nextExecute;
                     if(execTimeout.time_since_epoch().count() != 0) {
-                        if(execTimeout <= system_clock::now()) goto testNextExecuteTask; //Test next execute and eg update
-                        this->taskCond.wait_until(lock, execTimeout, [&](){ return !this->running || this->eraseThreads || !this->tasks.empty() || execTimeout != this->nextExecute; });
+                        if(execTimeout > system_clock::now())
+                            this->taskCond.wait_until(lock, execTimeout, [&](){ return !this->running || this->eraseThreads || !this->tasks.empty() || execTimeout != this->nextExecute; });
                     } else {
                         this->taskCond.wait(lock, [&](){ return !this->running || this->eraseThreads || !this->tasks.empty() || execTimeout != this->nextExecute; });
                     }
+
                     if(!this->running) break;
                     if(this->eraseThreads) {
-                        threads::MutexLock l(this->threadLock);
-                        if(this->threads.size() > this->thread_count) {
-                            thread_id ownThread = pthread_self();
-                            Thread* threadHandle = nullptr;
-                            for (auto &elm : this->threads)
-                                if (*elm == ownThread) threadHandle = elm;
-                            threads.erase(std::find(threads.begin(), threads.end(), threadHandle));
-                            break;
-                        } else this->eraseThreads = false;
+                            threads::MutexLock l(this->threadLock);
+                            if(this->threads.size() > this->thread_count) {
+                                thread_id ownThread = pthread_self();
+                                Thread* threadHandle = nullptr;
+                                for (auto &elm : this->threads)
+                                    if (*elm == ownThread) threadHandle = elm;
+                                threads.erase(std::find(threads.begin(), threads.end(), threadHandle));
+                                break;
+                            } else this->eraseThreads = false;
                     }
 
                     if(!this->tasks.empty()) {
                         task = std::move(this->tasks.front());
                         this->tasks.pop_front();
                     } else {
-                        testNextExecuteTask:
-                        for(const auto& entry : this->laterTasks){
+                        bool hasFound = false;
+                        for(auto entry : this->laterTasks){ //No reference cause we removing the client from the list!
                             if(entry->time_point <= system_clock::now()) {
                                 task = entry->task;
+
                                 auto found = find(this->laterTasks.begin(), this->laterTasks.end(), entry);
                                 if(found == this->laterTasks.end()) {
                                     std::cerr << "Invalid later task found!" << std::endl;
@@ -129,16 +131,18 @@ namespace threads {
                                     this->laterTasks.erase(found);
                                     delete entry;
                                 }
+
                                 this->updateNextExecute();
                                 this->taskCond.notify_one();
-                                goto exeTask;
+                                hasFound = true;
+                                break;
                             }
                         }
-                        this->updateNextExecute();
-                        continue; //Continue loop (no tasks)
+                        if(!hasFound){
+                            this->updateNextExecute();
+                            continue; //Continue loop (no tasks)
+                        }
                     }
-
-                    exeTask:;
                 }
 
                 {
@@ -199,14 +203,15 @@ namespace threads {
 
     bool ThreadPool::execute(const ThreadPoolTask& fn) {
         lock_guard<mutex> lock(this->executorLock);
-        tasks.push_back(std::move(fn));
+        tasks.push_back(fn);
         this->taskCond.notify_one();
         return true;
     }
 
-    tracking_id ThreadPool::executeLater(const ThreadPoolTask& task, const std::chrono::system_clock::time_point& timepoint) {
+    tracking_id ThreadPool::executeLater(const ThreadPoolTask& task, const std::chrono::system_clock::time_point& tp) {
+        auto ltask = new impl::LaterTask{task, tp};
+        cout << "Pushback task " << ltask << endl;
         lock_guard<mutex> lock(this->executorLock);
-        auto ltask = new impl::LaterTask{task, timepoint};
         this->laterTasks.push_back(ltask);
         this->updateNextExecute();
         this->taskCond.notify_one();
@@ -223,6 +228,7 @@ namespace threads {
         this->laterTasks.erase(found);
         this->updateNextExecute();
         this->taskCond.notify_one(); //I guess we don't need this but i don't care :)
+        cout << "Delete task [1] " << task << endl;
         delete task;
         return true;
     }

@@ -61,11 +61,11 @@ namespace threads {
 
 
     void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
-        assert(selfPtr.get() == this);
         selfLock = selfPtr;
+        assert(selfLock.get() == this);
 
 #ifndef WINDOWS
-        pthread_create(&_pthread, nullptr, threadInvoke, this);
+        pthread_create(&_pthread, nullptr, impl::ThreadBase::threadInvoke, this);
         if(!this->targetName.empty()) {
             pthread_setname_np(_pthread, this->targetName.c_str());
             this->targetName.clear();
@@ -95,7 +95,7 @@ namespace threads {
     void impl::ThreadBase::cancel(std::shared_ptr<impl::ThreadBase> selfLock) {
         if (!selfLock) selfLock = this->selfLock;
         assert(selfLock.get() == this);
-        if (state() != ThreadState::RUNNING) return;
+        if (this->state() != ThreadState::RUNNING) return;
 #ifndef WINDOWS
         pthread_cancel(_pthread);
 #else
@@ -138,7 +138,7 @@ namespace threads {
                 STOPPED(4);
                 std::rethrow_exception(std::current_exception());
             }catch(...){
-                cerr << "An unknows exception reached thread root." << endl;
+                cerr << "An unknown exception reached thread root." << endl;
                 STOPPED(2);
                 std::rethrow_exception(std::current_exception());
             }

@@ -37,9 +37,9 @@ namespace threads {
 
     SchedulingTask Scheduler::schedule(const std::string& name, const std::function<void()> &task, const std::chrono::microseconds& frequency, size_t circles) {
         MutexLock lock(this->tasks_lock);
-        if(this->task(name)) return nullptr; //Already exists
+        if(this->task(name)) return SchedulingTask(nullptr); //Already exists
 
-        SchedulingTask schedulingTask(new SchedulerTask());
+        SchedulingTask schedulingTask = make_shared<SchedulerTask>();
 
         schedulingTask->scheduler = this;
         schedulingTask->name = name;
@@ -78,7 +78,7 @@ namespace threads {
     void Scheduler::executeTask(const std::shared_ptr<SchedulerTask>& task) {
         MutexLock lock(task->lock);
 
-        if(task->current_task){
+        if(task->current_task > 0){
             this->_executor->cancelExecute(task->current_task);
             task->current_task = 0;
         }
