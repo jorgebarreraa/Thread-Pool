@@ -1,12 +1,12 @@
 #pragma once
 
-#include <thread>
 #include <string>
 #include <memory>
 #include <vector>
 #include <cstring>
 #include <stdexcept>
 #include <condition_variable>
+#include "Thread.h"
 
 #define EASY_DEBUG_SHARED_PTR
 
@@ -39,14 +39,16 @@ namespace threads {
                 std::string errorMessage;
                 std::condition_variable cv{};
                 std::vector<std::function<void(T *)>> waiting;
-                std::thread* laterExecutor = nullptr;
+                threads::Thread* laterExecutor = nullptr;
                 int state = FutureState::WORKING;
 
-                explicit FutureHandleData() { }
+                explicit FutureHandleData() = default;
+
                 ~FutureHandleData() {
-                    if(laterExecutor && laterExecutor->joinable())
-                        if(laterExecutor->get_id() != std::this_thread::get_id()) laterExecutor->join();
+                    if(laterExecutor) {
+                        if(laterExecutor->operator==(threads::self::id())) laterExecutor->join();
                         else laterExecutor->detach();
+                    }
                     delete laterExecutor;
                 }
         };
@@ -200,7 +202,7 @@ namespace threads {
                 Future<T, Deleter, Allocator> copy(*this); //Copy this to keep the data when maybe the lvalue get deleted
                 if(timeout.time_since_epoch().count() == 0){
                     if(!_data->laterExecutor){
-                        _data->laterExecutor = new std::thread([copy](){
+                        _data->laterExecutor = new threads::Thread(THREAD_SAVE_OPERATIONS | THREAD_EXECUTE_LATER, [copy](){
                             copy.wait();
 
                             decltype(copy._data->waiting) fnCopy;
@@ -212,6 +214,7 @@ namespace threads {
                             for(const auto& f : fnCopy)
                                 f(copy.succeeded() ? (copy.get()) : (nullptr));
                         });
+                        _data->laterExecutor->name("future listener").execute();
                     }
                     _data->waiting.push_back(fn);
                 } else {

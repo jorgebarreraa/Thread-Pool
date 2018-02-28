@@ -210,7 +210,6 @@ namespace threads {
 
     tracking_id ThreadPool::executeLater(const ThreadPoolTask& task, const std::chrono::system_clock::time_point& tp) {
         auto ltask = new impl::LaterTask{task, tp};
-        cout << "Pushback task " << ltask << endl;
         lock_guard<mutex> lock(this->executorLock);
         this->laterTasks.push_back(ltask);
         this->updateNextExecute();
@@ -228,7 +227,6 @@ namespace threads {
         this->laterTasks.erase(found);
         this->updateNextExecute();
         this->taskCond.notify_one(); //I guess we don't need this but i don't care :)
-        cout << "Delete task [1] " << task << endl;
         delete task;
         return true;
     }
