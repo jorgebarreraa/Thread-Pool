@@ -15,14 +15,30 @@ namespace threads {
         size_t lockCount = 0;
     };
 
-    template<typename _Mutex>
+    namespace lock_helpers {
+        template<typename _Mutex>
+        struct default_lock {
+            void operator()(_Mutex&  device) const {
+                device.lock();
+            }
+        };
+
+        template<typename _Mutex>
+        struct default_unlock {
+            void operator()(_Mutex&  device) const {
+                device.unlock();
+            }
+        };
+    }
+
+    template<typename _Mutex, typename _lock = threads::lock_helpers::default_lock<_Mutex>, typename _unlock = threads::lock_helpers::default_unlock<_Mutex>>
     class lock_guard
     {
         public:
             typedef _Mutex mutex_type;
 
-            explicit lock_guard(mutex_type& __m, bool lock = true) : _M_device(__m), lock(lock) { if(lock) _M_device.lock(); }
-            explicit lock_guard(mutex_type* __m, bool lock = true) : _M_device(*__m), lock(lock) { if(!__m) this->lock = false; if(this->lock) _M_device.lock(); }
+            explicit lock_guard(mutex_type& __m, bool lock = true) : _M_device(__m), lock(lock) { if(lock) _lock()(_M_device); }
+            explicit lock_guard(mutex_type* __m, bool lock = true) : _M_device(*__m), lock(lock) { if(!__m) this->lock = false; if(this->lock) _unlock()(_M_device); }
             ~lock_guard() { if(lock) _M_device.unlock(); }
 
             lock_guard(const lock_guard&) = delete;
@@ -33,6 +49,9 @@ namespace threads {
             bool lock;
     };
 
+    template <typename _Mutex, typename _lock = threads::lock_helpers::default_lock<_Mutex>, typename _unlock = threads::lock_helpers::default_unlock<_Mutex>>
+    using negated_lock_guard = lock_guard<_Mutex, _unlock, _lock>;
+
     class Mutex {
         public:
             Mutex(){
@@ -40,10 +59,10 @@ namespace threads {
                 pthread_mutex_init(&this->mutex->mutex, nullptr);
             }
 
-            explicit Mutex(Mutex& ref) : mutex(ref.mutex) {}
-            explicit Mutex(const Mutex& ref) : mutex(ref.mutex) {}
-            explicit Mutex(Mutex&& ref) : mutex(std::move(ref.mutex)) {}
-            explicit Mutex(const Mutex&& ref) : mutex(ref.mutex) {}
+            Mutex(Mutex& ref) : mutex(ref.mutex) {}
+            Mutex(const Mutex& ref) : mutex(ref.mutex) {}
+            Mutex(Mutex&& ref) : mutex(std::move(ref.mutex)) {}
+            Mutex(const Mutex&& ref) : mutex(ref.mutex) {}
 
             int lock(){
                 assert(mutex);
@@ -106,4 +125,5 @@ namespace threads {
     };
 
     typedef lock_guard<threads::Mutex> MutexLock;
+    typedef negated_lock_guard<threads::Mutex> NegatedMutexLock;
 }
