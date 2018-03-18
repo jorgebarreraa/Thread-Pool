@@ -38,8 +38,8 @@ namespace threads {
             typedef _Mutex mutex_type;
 
             explicit lock_guard(mutex_type& __m, bool lock = true) : _M_device(__m), lock(lock) { if(lock) _lock()(_M_device); }
-            explicit lock_guard(mutex_type* __m, bool lock = true) : _M_device(*__m), lock(lock) { if(!__m) this->lock = false; if(this->lock) _unlock()(_M_device); }
-            ~lock_guard() { if(lock) _M_device.unlock(); }
+            explicit lock_guard(mutex_type* __m, bool lock = true) : _M_device(*__m), lock(lock) { if(!__m) this->lock = false; if(this->lock) _lock()(_M_device); }
+            ~lock_guard() { if(lock) _unlock()(_M_device); }
 
             lock_guard(const lock_guard&) = delete;
             lock_guard& operator=(const lock_guard&) = delete;
