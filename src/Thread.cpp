@@ -3,28 +3,37 @@
 //
 
 #include <thread>
+#include <cstring>
 #include "../include/Thread.h"
 
 using namespace std;
 using namespace std::chrono;
 
 namespace threads {
-    int Thread::join(const std::chrono::time_point<std::chrono::system_clock>& timeout) {
+    int Thread::join(const microseconds& timeout) {
         while(routine->_state < ThreadState::RUNNING) std::this_thread::sleep_for(std::chrono::milliseconds(1)); //Sould just take a little moment
         if(!(routine->optionMask & THREAD_SAVE_OPERATIONS)) assert(routine->_state == ThreadState::RUNNING);
         else if(routine->_state != ThreadState::RUNNING) return -2;
 
 #ifndef WINDOWS
-        if(timeout.time_since_epoch().count() > 0) {
-            timespec spec{duration_cast<seconds>(timeout.time_since_epoch()).count(), 0};
-            spec.tv_sec = duration_cast<nanoseconds>(timeout.time_since_epoch() - seconds(spec.tv_sec)).count();
-            return pthread_timedjoin_np(routine->native_handle(), nullptr, &spec);
+        if(timeout.count() > 0) {
+	        timespec ts{};
+	        if (clock_gettime(CLOCK_REALTIME, &ts) == -1) { return -3; }
+
+	        ts.tv_sec += duration_cast<seconds>(timeout).count();
+            int64_t nanos = ts.tv_nsec;
+            nanos += timeout.count() % 1000000;
+	        if(nanos > 1000000)
+                ts.tv_sec += 1;
+            ts.tv_nsec = nanos % 1000000;
+            return pthread_timedjoin_np(routine->native_handle(), nullptr, &ts);
         } else
             return pthread_join(routine->native_handle(), nullptr);
 #else
         if(timeout.time_since_epoch().count() > 0) {
-            if(timeout <= system_clock::now()) return 0;
-            auto state = WaitForSingleObject(routine->threadHandle, duration_cast<milliseconds>(timeout - system_clock::now()).count());
+            if(timeout <= system_clock::now()) return -1;
+            auto state = WaitForSingleObject(routine->threadHandle, duration_cast<milliseconds>(timeout).count());
+            //TODO test result state?
             while(system_clock::now() < timeout){
                 if(routine->_state > ThreadState::RUNNING) return 0;
             }
@@ -65,7 +74,14 @@ namespace threads {
         assert(selfLock.get() == this);
 
 #ifndef WINDOWS
-        pthread_create(&_pthread, nullptr, impl::ThreadBase::threadInvoke, this);
+        auto state = pthread_create(&_pthread, nullptr, impl::ThreadBase::threadInvoke, this);
+	    if(state != 0 || !_pthread) {
+		    cerr << "[Thread] Could not spawn new thread. This is fatal! (" << (_pthread ? "Invalid result state" : "Invalid pointer") << ")" << endl;
+		    cerr << "[Thread] Return code  : " << state << endl;
+		    cerr << "[Thread] Errno        : " << errno << endl;
+		    cerr << "[Thread] Errno message: " << strerror(errno) << endl;
+	        std::exit(1);
+	    }
         if(!this->targetName.empty()) {
             pthread_setname_np(_pthread, this->targetName.c_str());
             this->targetName.clear();

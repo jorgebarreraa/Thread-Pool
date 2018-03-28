@@ -115,7 +115,22 @@ void testScheduler() {
     threads::self::sleep_for(seconds(10));
 }
 
+void testJoinTimeouit() {
+	threads::Thread base([](){ threads::self::sleep_for(seconds(10)); });
+
+	auto beg = system_clock::now();
+	assert(base.join(seconds(6)) == ETIMEDOUT);
+	auto end = system_clock::now();
+
+	assert(end - beg > seconds(5) && end - beg < seconds(7));
+
+    assert(base.join(seconds(6)) == 0);
+}
+
 int main() {
+	testJoinTimeouit();
+
+	/*
     threads::Scheduler scheduler(4);
 
     threads::Mutex lock;
@@ -133,5 +148,6 @@ int main() {
     }, seconds(1), 5);
 
     threads::self::sleep_for(seconds(10));
+    */
     return 0;
 }

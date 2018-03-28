@@ -136,7 +136,12 @@ namespace threads {
                 return *this;
             }
 
-            int join(const std::chrono::time_point<std::chrono::system_clock>& = std::chrono::time_point<std::chrono::system_clock>());
+		    int join(const std::chrono::microseconds& = std::chrono::microseconds(0));
+            int join(const std::chrono::time_point<std::chrono::system_clock>& timeout) {
+	            auto current = std::chrono::system_clock::now();
+	            if(timeout < current) return EINVAL;
+                return this->join(std::chrono::duration_cast<std::chrono::microseconds>(timeout - current));
+            }
 
             int state(){
                 return routine->state();
