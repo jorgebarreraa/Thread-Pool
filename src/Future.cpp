@@ -5,7 +5,7 @@ using namespace threads;
 using namespace threads::impl;
 
 
-threads::ThreadPool* impl::waitPool = new threads::ThreadPool(20, "future pool");
+threads::ThreadPool* impl::waitPool = new threads::ThreadPool(0, 20, "future pool");
 
 void FutureHandleData::triggerWaiters() {
 	this->waitCondition.notify_all();

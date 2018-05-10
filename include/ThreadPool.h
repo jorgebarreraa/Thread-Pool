@@ -28,6 +28,8 @@ namespace threads {
     class ThreadPool {
         public:
             explicit ThreadPool(size_t numThreads, const std::string& thread_prefix = "pool executor ");
+		    explicit ThreadPool(size_t min_thread, size_t max_thread, const std::string& thread_prefix = "pool executor ");
+
             ThreadPool(ThreadPool&) = delete;
             ThreadPool(ThreadPool&&) = delete;
             ThreadPool(const ThreadPool&) = delete;
@@ -79,6 +81,7 @@ namespace threads {
             void threadExecutor();
             void threadDied();
             void updateNextExecute();
+		    void updateThreadCount();
 
             std::string thread_prefix{};
             bool running = false;
@@ -98,6 +101,9 @@ namespace threads {
             Mutex threadLock{};
             std::vector<Thread*> threads{};
             size_t thread_count = 0;
+
+            size_t min_thread_count = 0;
+            size_t max_thread_count = 0xFFFFFFF;
     };
 
     class Scheduler;

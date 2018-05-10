@@ -130,15 +130,16 @@ void testJoinTimeouit() {
 
 int main() {
 	//testJoinTimeouit();
-	threads::Future<int> future;
-	Thread([future](){
-		usleep(1000);
-		future.executionSucceed(2);
-	});
-
-	int def = 3;
-	int num = future.waitAndGet(def, system_clock::now() + seconds(1));
-	int& x = *future;
-	cout << "result " << num << " - " << x << endl;
+	threads::ThreadPool pool(1, 10);
+	for(int i = 0; i < 15; i++)
+		pool.execute([i](){
+			cout << "Task start! (" << i << ")" << endl;
+			threads::self::sleep_for(seconds(1));
+			cout << "Task done! (" << i << ")" << endl;
+		});
+	do {
+		threads::self::sleep_for(milliseconds(500));
+		cout << "Count: " << pool.threadCount() << endl;
+	} while(pool.threadCount() > 1);
     return 0;
 }
