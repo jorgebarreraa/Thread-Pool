@@ -6,11 +6,15 @@
 #include <cstring>
 #include <stdexcept>
 #include <condition_variable>
+#include <map>
+#include <deque>
 #include "Thread.h"
+#include "Mutex.h"
 
 #define EASY_DEBUG_SHARED_PTR
 
 namespace threads {
+	class ThreadPool;
     namespace FutureState {
         enum {
             SUCCESS,
@@ -31,27 +35,30 @@ namespace threads {
     class InvalidFutureException;
 
     namespace impl {
-        template <typename T>
         struct FutureHandleData {
             public:
-                std::unique_ptr<T> object = nullptr;
-                std::mutex lock{};
+		        int state = FutureState::WORKING;
+                std::unique_ptr<int> result = nullptr;
                 std::string errorMessage;
-                std::condition_variable cv{};
-                std::vector<std::function<void(T *)>> waiting;
-                threads::Thread* laterExecutor = nullptr;
-                int state = FutureState::WORKING;
 
-                explicit FutureHandleData() = default;
+		        std::mutex lock;
+		        std::condition_variable waitCondition;
+		        std::deque<std::pair<uintptr_t, std::function<void(void*)>>> asyncWait;
+
+                explicit FutureHandleData() {
+	                //std::cout << "[Future] Data allocated!" << std::endl;
+                }
 
                 ~FutureHandleData() {
-                    if(laterExecutor) {
-                        if(laterExecutor->operator==(threads::self::id())) laterExecutor->join();
-                        else laterExecutor->detach();
-                    }
-                    delete laterExecutor;
+                    if(!asyncWait.empty())
+                        std::cerr << "[Future] Deleting future handle, but still having some entries which waits task!" << std::endl;
                 }
+
+		        void triggerWaiters();
+		        void addTimedWaiter(const std::function<void(void*)>&, const std::chrono::system_clock::time_point&);
         };
+
+	    extern ThreadPool* waitPool;
     }
 
 
@@ -64,6 +71,12 @@ namespace threads {
                 return res;
             }
 
+		    template <typename TResult>
+            static Future<T, Deleter, Allocator> succeededInstance(TResult result){
+			    Future<T, Deleter, Allocator> res;
+			    res.executionSucceed(std::forward(result));
+			    return res;
+		    }
         public:
             Future(const Future<T, Deleter, Allocator>& ref) : _data(ref._data) {
 #ifdef EASY_DEBUG_SHARED_PTR
@@ -71,13 +84,13 @@ namespace threads {
 #endif
             }
 
-            Future(const Future<T, Deleter, Allocator>&& ref) noexcept : _data(ref._data) {
+            Future(Future<T, Deleter, Allocator>&& ref) noexcept : _data(ref._data) {
 #ifdef EASY_DEBUG_SHARED_PTR
                 __data = _data.get();
 #endif
             }
 
-            explicit Future() : _data(new impl::FutureHandleData<T>()) {
+            explicit Future() : _data(new impl::FutureHandleData()) {
 #ifdef EASY_DEBUG_SHARED_PTR
                 __data = _data.get();
 #endif
@@ -112,25 +125,25 @@ namespace threads {
 
                 if(FutureState::isResponseAvailable(_data->state))
                     throw InvalidFutureException("Already have a result!");
-                _data->object = std::unique_ptr<T>(ptr, deleter);
+                _data->result = std::unique_ptr<T>(ptr, deleter);
                 _data->state = FutureState::SUCCESS;
-                _data->cv.notify_all();
+	            _data->triggerWaiters();
             }
 
             void executionSucceed(nullptr_t) const {
-                std::lock_guard<std::mutex> lock(_data->lock);
+	            std::lock_guard<std::mutex> lock(_data->lock);
                 if(FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Already having a result!");
                 _data->state = FutureState::SUCCESS;
-                _data->cv.notify_all();
+	            _data->triggerWaiters();
             }
 
-            void executionFailed(std::string errorMessage = "") const {
-                std::lock_guard<std::mutex> lock(_data->lock);
+            void executionFailed(const std::string& errorMessage = "") const {
+	            std::lock_guard<std::mutex> lock(_data->lock);
 
                 if(FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Already having a result!");
                 _data->state = FutureState::FAILED;
                 _data->errorMessage = errorMessage;
-                _data->cv.notify_all();
+	            _data->triggerWaiters();
             }
 
             std::string errorMegssage() const {
@@ -154,16 +167,16 @@ namespace threads {
             }
 
 
-#define TIMEOUT const std::chrono::time_point<std::chrono::system_clock>& timeout = std::chrono::time_point<std::chrono::system_clock>()
+#define TIMEOUT const std::chrono::system_clock::time_point& timeout = std::chrono::system_clock::time_point()
             bool wait(TIMEOUT) const {
+	            std::unique_lock<std::mutex> lock(_data->lock);
 
-                std::unique_lock<std::mutex> lock(_data->lock);
                 if(timeout.time_since_epoch().count() > 0)
-                    return _data->cv.wait_until(lock, timeout, [&](){
+                    return _data->waitCondition.wait_until(lock, timeout, [&](){
                         return FutureState::isResponseAvailable(_data->state);
                     });
                 else
-                    _data->cv.wait(lock, [&](){
+                    _data->waitCondition.wait(lock, [&](){
                         return FutureState::isResponseAvailable(_data->state);
                     });
                 return FutureState::isResponseAvailable(_data->state);
@@ -173,57 +186,39 @@ namespace threads {
                 std::lock_guard<std::mutex> lock(_data->lock);
                 if(!FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Still working (State: "+std::to_string(_data->state)+")");
                 if(_data->state == FutureState::FAILED) throw InvalidFutureException("Future failed! Cant get the result!");
-                return _data->object.get();
+                return _data->result.get();
             }
 
-            T& getR(T& def) const {
-                auto e = get();
-                if(e != nullptr) return *e;
-                return def;
-            }
+		    T getValue(T fallback = T()) const {
+			    auto e = get();
+			    if(e != nullptr) return *e;
+			    return fallback;
+		    }
 
             T* waitAndGet(TIMEOUT) const {
                 if(this->wait(timeout)) return this->succeeded() ? this->get() : nullptr;
                 return nullptr;
             }
 
-            T waitAndGet(T _default, TIMEOUT) const {
+            T waitAndGet(T _default = T(), TIMEOUT) const {
                 if(this->wait(timeout)) return this->succeeded() ? *this->get() : _default;
                 return _default;
             }
 
-            T& waitAndGetR(T& _default, TIMEOUT) const {
-                if(this->wait(timeout)) return this->succeeded() ? *this->get() : _default;
-                return _default;
-            }
-
-            void waitAndGetLater(std::function<void(T *)> fn, TIMEOUT) const {
-                std::lock_guard<std::mutex> lock(_data->lock);
+            void waitAndGetLater(const std::function<void(T*)>& fn, TIMEOUT) const {
+                std::unique_lock<std::mutex> lock(_data->lock);
+	            if(_data->state != FutureState::WORKING) {
+		            lock.unlock();
+		            fn(_data->result.get());
+		            return;
+	            }
                 Future<T, Deleter, Allocator> copy(*this); //Copy this to keep the data when maybe the lvalue get deleted
-                if(timeout.time_since_epoch().count() == 0){
-                    if(!_data->laterExecutor){
-                        _data->laterExecutor = new threads::Thread(THREAD_SAVE_OPERATIONS | THREAD_EXECUTE_LATER, [copy](){
-                            copy.wait();
 
-                            decltype(copy._data->waiting) fnCopy;
-                            {
-                                std::lock_guard<std::mutex> l(copy._data->lock);
-                                fnCopy = copy._data->waiting;
-                                copy._data->waiting.clear();
-                            }
-                            for(const auto& f : fnCopy)
-                                f(copy.succeeded() ? (copy.get()) : (nullptr));
-                        });
-                        _data->laterExecutor->name("future listener").execute();
-                    }
-                    _data->waiting.push_back(fn);
+	            auto task = [fn](void* res) { fn((T*) res); };
+                if(timeout.time_since_epoch().count() == 0) {
+                    _data->asyncWait.push_back({0, task});
                 } else {
-                    std::thread([copy, fn, timeout](){
-                        if(copy.wait(timeout))
-                            fn(copy.succeeded() ? (copy.get()) : (nullptr));
-                        else
-                            fn(nullptr);
-                    }).detach();
+	                _data->addTimedWaiter(task, timeout);
                 }
             }
 
@@ -241,25 +236,21 @@ namespace threads {
                 }, timeout);
             }
 
-            operator T*() const {
+		    T&operator*() const {
+			    return *get();
+		    }
+
+		    operator T*() const {
                 return get();
             }
 
-            operator T&() const {
-                T def;
-                return getR(def);
-            }
-
-            void waitForLaterExecute() const {
-                _data->lock.lock();
-                auto thread = _data->laterExecutor;
-                _data->lock.unlock();
-                if(thread) thread->join();
+		    operator T&() const {
+			    return *this->get();
             }
         private:
-            std::shared_ptr<impl::FutureHandleData<T>>_data = nullptr;
+            std::shared_ptr<impl::FutureHandleData>_data = nullptr;
 #ifdef EASY_DEBUG_SHARED_PTR
-            impl::FutureHandleData<T>* __data = nullptr;
+            impl::FutureHandleData* __data = nullptr;
 #endif
     };
 

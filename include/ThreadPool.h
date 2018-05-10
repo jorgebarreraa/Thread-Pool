@@ -42,7 +42,6 @@ namespace threads {
                 Future<T> result;
                 if(!execute([result, fn](){
                     result.executionSucceed(fn());
-                    result.waitForLaterExecute();
                 })) result.executionFailed();
                 return result;
             }
@@ -56,7 +55,6 @@ namespace threads {
                 Future<T> result;
                 if(!executeLater([result, fn](){
                     result.executionSucceed(fn());
-                    result.waitForLaterExecute();
                 }, time_point)) result.executionFailed();
                 return result;
             }
@@ -145,48 +143,5 @@ namespace threads {
             threads::Mutex tasks_lock{};
             std::deque<std::shared_ptr<SchedulerTask>> tasks_pending{};
     };
-    /*
-    namespace impl {
-        struct RepeatingTask {
-            std::string name = "";
-            std::function<void()> task;
-            int amount = -1;
-            int runsLeft = -1;
-            bool canceled = false;
-            timespec lastExecution = {0, 0};
-            bool executing = false;
-
-            timespec minRate = {};
-            std::function<void()> taskExecutor;
-        };
-    }
-
-    class RepeatingTaskPool {
-        public:
-            explicit RepeatingTaskPool(int numThreads) noexcept;
-            ~RepeatingTaskPool() noexcept;
-
-            bool execute(std::string taskName,const std::function<void()>& task, sc::duration<sc::system_clock> delay = sc::duration<sc::system_clock>());
-
-            bool execute(std::string name, std::function<void()> task, int amount, timespec minRate);
-            bool execute(std::string name, std::function<void()> task, int amount = -1, const timespec* minRate = nullptr);
-            bool cancelTask(std::string name);
-
-            std::vector<impl::RepeatingTask*> getTasks();
-            std::vector<impl::RepeatingTask*> getInfinityTasks();
-
-            size_t getTaskCount();
-            size_t getInfinityTaskCount();
-        private:
-            static void* invokerTask(void* ptrPool);
-
-            bool running;
-            pthread_t* invokerTaskHandle = nullptr;
-            ThreadPool* pool;
-            std::deque<impl::RepeatingTask*> tasks;
-            std::mutex taskLock;
-    };
-     */
-
 #undef sc
 }

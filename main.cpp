@@ -1,6 +1,7 @@
 #include <iostream>
 #include <atomic>
 #include "include/ThreadPool.h"
+#include "include/Timer.h"
 //#include "include/Debug.h"
 
 using namespace std;
@@ -47,8 +48,8 @@ void testFuture(){
     });
 
     int def = 3;
-    int& num = future.waitAndGetR(def, system_clock::now() + seconds(1));
-    int& x = future;
+    int num = future.waitAndGet(def, system_clock::now() + seconds(1));
+    int& x = *future;
     cout << "result " << num << " - " << x << endl;
 }
 
@@ -128,26 +129,16 @@ void testJoinTimeouit() {
 }
 
 int main() {
-	testJoinTimeouit();
+	//testJoinTimeouit();
+	threads::Future<int> future;
+	Thread([future](){
+		usleep(1000);
+		future.executionSucceed(2);
+	});
 
-	/*
-    threads::Scheduler scheduler(4);
-
-    threads::Mutex lock;
-    {
-        threads::Mutex* x = nullptr;
-        threads::MutexLock xy(x);
-    }
-
-    int index = 0;
-    scheduler.schedule("test", [&scheduler, &index](){
-        cout << "executed " << index << endl;
-        index++;
-        threads::self::sleep_for(seconds(1) + milliseconds(4));
-        cout << "freed!" << endl;
-    }, seconds(1), 5);
-
-    threads::self::sleep_for(seconds(10));
-    */
+	int def = 3;
+	int num = future.waitAndGet(def, system_clock::now() + seconds(1));
+	int& x = *future;
+	cout << "result " << num << " - " << x << endl;
     return 0;
 }

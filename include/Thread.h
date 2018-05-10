@@ -1,5 +1,7 @@
 #pragma once
 
+#define _THREAD_H
+
 #ifndef WINDOWS
     #include <pthread.h>
 #else
@@ -16,7 +18,6 @@
 #define THREAD_EXECUTE_LATER    0b00000001
 #define THREAD_DETACHED         0b00000010
 #define THREAD_SAVE_OPERATIONS  0b00000100
-
 
 namespace threads {
 #ifndef WINDOWS

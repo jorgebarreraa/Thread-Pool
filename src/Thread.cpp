@@ -11,9 +11,9 @@ using namespace std::chrono;
 
 namespace threads {
     int Thread::join(const microseconds& timeout) {
-        while(routine->_state < ThreadState::RUNNING) std::this_thread::sleep_for(std::chrono::milliseconds(1)); //Sould just take a little moment
+        while(routine->_state < ThreadState::RUNNING) std::this_thread::sleep_for(std::chrono::milliseconds(1)); //Should just take a little moment
         if(!(routine->optionMask & THREAD_SAVE_OPERATIONS)) assert(routine->_state == ThreadState::RUNNING);
-        else if(routine->_state != ThreadState::RUNNING) return -2;
+        else if(routine->_state != ThreadState::RUNNING) return 0; //Join succeed (Thread already done :D)
 
 #ifndef WINDOWS
         if(timeout.count() > 0) {
