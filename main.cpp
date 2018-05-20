@@ -41,15 +41,15 @@ void testThreadPool(){
 }
 
 void testFuture(){
-    threads::Future<int> future;
+    threads::Future<long> future;
     Thread([future](){
         usleep(1000);
         future.executionSucceed(2);
     });
 
-    int def = 3;
-    int num = future.waitAndGet(def, system_clock::now() + seconds(1));
-    int& x = *future;
+	long def = 3;
+	long num = future.waitAndGet(def, system_clock::now() + seconds(1));
+	long& x = *future;
     cout << "result " << num << " - " << x << endl;
 }
 
@@ -129,17 +129,19 @@ void testJoinTimeouit() {
 }
 
 int main() {
-	//testJoinTimeouit();
-	threads::ThreadPool pool(1, 10);
-	for(int i = 0; i < 15; i++)
-		pool.execute([i](){
-			cout << "Task start! (" << i << ")" << endl;
-			threads::self::sleep_for(seconds(1));
-			cout << "Task done! (" << i << ")" << endl;
-		});
-	do {
-		threads::self::sleep_for(milliseconds(500));
-		cout << "Count: " << pool.threadCount() << endl;
-	} while(pool.threadCount() > 1);
-    return 0;
+	if(false){
+		threads::Scheduler scheduler(1);
+		{
+			shared_ptr<void> garbage = shared_ptr<void>(malloc(1000), ::free);
+			scheduler.schedule("hello", [garbage](){
+
+			}, seconds(1));
+		}
+		//scheduler.cancelTask("hello");
+		scheduler.shutdown();
+	}
+	threads::Thread(THREAD_EXECUTE_LATER | THREAD_SAVE_OPERATIONS, [](){
+	}).execute().detach();
+	threads::self::sleep_for(milliseconds(50));
+	return 0;
 }

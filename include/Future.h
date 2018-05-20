@@ -54,7 +54,7 @@ namespace threads {
                         std::cerr << "[Future] Deleting future handle, but still having some entries which waits task!" << std::endl;
                 }
 
-		        void triggerWaiters();
+		        void triggerWaiters(std::shared_ptr<impl::FutureHandleData>);
 		        void addTimedWaiter(const std::function<void(void*)>&, const std::chrono::system_clock::time_point&);
         };
 
@@ -125,16 +125,17 @@ namespace threads {
 
                 if(FutureState::isResponseAvailable(_data->state))
                     throw InvalidFutureException("Already have a result!");
-                _data->result = std::unique_ptr<T>(ptr, deleter);
+	            //TODO implement deleter
+                _data->result = std::unique_ptr<int, std::default_delete<int>>((int*) ptr); //, [deleter](int* ptr) { deleter((T*) ptr); }
                 _data->state = FutureState::SUCCESS;
-	            _data->triggerWaiters();
+	            _data->triggerWaiters(this->_data);
             }
 
             void executionSucceed(nullptr_t) const {
 	            std::lock_guard<std::mutex> lock(_data->lock);
                 if(FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Already having a result!");
                 _data->state = FutureState::SUCCESS;
-	            _data->triggerWaiters();
+	            _data->triggerWaiters(this->_data);
             }
 
             void executionFailed(const std::string& errorMessage = "") const {
@@ -143,7 +144,7 @@ namespace threads {
                 if(FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Already having a result!");
                 _data->state = FutureState::FAILED;
                 _data->errorMessage = errorMessage;
-	            _data->triggerWaiters();
+	            _data->triggerWaiters(this->_data);
             }
 
             std::string errorMegssage() const {
@@ -186,7 +187,7 @@ namespace threads {
                 std::lock_guard<std::mutex> lock(_data->lock);
                 if(!FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Still working (State: "+std::to_string(_data->state)+")");
                 if(_data->state == FutureState::FAILED) throw InvalidFutureException("Future failed! Cant get the result!");
-                return _data->result.get();
+                return (T*) _data->result.get();
             }
 
 		    T getValue(T fallback = T()) const {
@@ -209,7 +210,7 @@ namespace threads {
                 std::unique_lock<std::mutex> lock(_data->lock);
 	            if(_data->state != FutureState::WORKING) {
 		            lock.unlock();
-		            fn(_data->result.get());
+		            fn((T*) _data->result.get());
 		            return;
 	            }
                 Future<T, Deleter, Allocator> copy(*this); //Copy this to keep the data when maybe the lvalue get deleted

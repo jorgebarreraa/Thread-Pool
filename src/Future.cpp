@@ -7,11 +7,12 @@ using namespace threads::impl;
 
 threads::ThreadPool* impl::waitPool = new threads::ThreadPool(0, 20, "future pool");
 
-void FutureHandleData::triggerWaiters() {
+void FutureHandleData::triggerWaiters(std::shared_ptr<impl::FutureHandleData> lock) {
 	this->waitCondition.notify_all();
+
 	for(const auto& entry : this->asyncWait) {
 		if(entry.first == 0 || waitPool->cancelExecute(entry.first)) //Still waiting
-			waitPool->execute([&, entry]() { entry.second(this->result.get()); });
+			waitPool->execute([lock, entry]() { entry.second(lock->result.get()); });
 	}
 	this->asyncWait.clear();
 }

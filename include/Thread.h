@@ -211,5 +211,7 @@ namespace threads {
         inline void yield() noexcept {
             std::this_thread::yield();
         }
+
+		extern void detach();
     }
 }

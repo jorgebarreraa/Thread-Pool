@@ -119,4 +119,11 @@ namespace threads {
         }
         return true;
     }
+
+    void Scheduler::shutdown() {
+        MutexLock lock(this->tasks_lock);
+        this->tasks_pending.clear();
+        this->_executor->shutdown();
+
+    }
 }

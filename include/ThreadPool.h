@@ -35,7 +35,7 @@ namespace threads {
             ThreadPool(const ThreadPool&) = delete;
             ThreadPool(const ThreadPool&&) = delete;
             //explicit ThreadPool(int minThreads, int maxThreads); TODO here
-            ~ThreadPool();
+            virtual ~ThreadPool();
 
             bool execute(const ThreadPoolTask&);
 
@@ -73,11 +73,12 @@ namespace threads {
 
             size_t threadCount();
             size_t setThreads(size_t);
+			void setThreads(size_t, size_t);
             size_t increaseThreads(size_t num = 1);
             size_t decreaseThreads(size_t num = 1);
         private:
             void initializeThreads();
-            Thread* spawnNewThread();
+            std::unique_ptr<Thread> spawnNewThread();
             void threadExecutor();
             void threadDied();
             void updateNextExecute();
@@ -92,18 +93,18 @@ namespace threads {
             std::condition_variable taskCond{};
             std::condition_variable taskFinishCond{};
             std::deque<ThreadPoolTask> tasks{};
-            std::deque<impl::LaterTask*> laterTasks{};
+            std::deque<std::unique_ptr<impl::LaterTask>> laterTasks{};
             sc::system_clock::time_point nextExecute{};
 
             std::mutex handleCountLock{};
             size_t handingCount = 0;
 
             Mutex threadLock{};
-            std::vector<Thread*> threads{};
+            std::vector<std::unique_ptr<Thread>> threads{};
             size_t thread_count = 0;
 
-            size_t min_thread_count = 0;
-            size_t max_thread_count = 0xFFFFFFF;
+            size_t min_thread_count = 1;
+            size_t max_thread_count = 1;
     };
 
     class Scheduler;
@@ -140,6 +141,7 @@ namespace threads {
             SchedulingTask task(const std::string& name);
 
             bool cancelTask(const std::string& name);
+			void shutdown();
         private:
             inline void executeTask(const std::shared_ptr<SchedulerTask>&);
 

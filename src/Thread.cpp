@@ -94,17 +94,17 @@ namespace threads {
         cout << threadHandle << endl;
 #endif
 
-        if(optionMask & THREAD_DETACHED) detach(selfPtr);
+        if((optionMask & THREAD_DETACHED) > 0) this->detach(selfPtr);
     }
 
     void impl::ThreadBase::detach(std::shared_ptr<impl::ThreadBase> selfLock){
         if(!selfLock) selfLock = this->selfLock;
         assert(selfLock.get() == this);
-        assert(!detached);
-        detached = true;
+        assert(!this->detached);
+        this->detached = true;
 
 #ifndef WINDOWS
-        pthread_detach(_pthread);
+        pthread_detach(this->_pthread);
 #endif
     }
 
@@ -113,7 +113,7 @@ namespace threads {
         assert(selfLock.get() == this);
         if (this->state() != ThreadState::RUNNING) return;
 #ifndef WINDOWS
-        pthread_cancel(_pthread);
+        pthread_cancel(this->_pthread);
 #else
         TerminateThread(threadHandle, 0);
 #endif
@@ -165,4 +165,12 @@ namespace threads {
             return 0;
 #endif
         }
+
+	void self::detach() {
+#ifdef WINDOWS
+		#error "Not implemented for windows"
+#else
+		pthread_detach(pthread_self());
+#endif
+	}
 }
