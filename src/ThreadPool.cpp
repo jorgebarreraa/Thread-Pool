@@ -36,6 +36,12 @@ namespace threads {
 
     ThreadPool::~ThreadPool() {
         this->shutdown();
+        {
+            lock_guard<threads::Mutex> l(threadLock);
+            for(const auto& thread : this->threads)
+                thread->join();
+            this->threads.clear();
+        }
     }
 
     void ThreadPool::shutdown() {
@@ -250,6 +256,7 @@ namespace threads {
             if(it->get() == task) {
                 task_lock = std::move(*it);
                 this->laterTasks.erase(it);
+                break;
             }
         }
 

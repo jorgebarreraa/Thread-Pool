@@ -1,5 +1,6 @@
 #include <iostream>
 #include <atomic>
+#include <utility>
 #include "include/ThreadPool.h"
 #include "include/Timer.h"
 //#include "include/Debug.h"
@@ -128,20 +129,19 @@ void testJoinTimeouit() {
     assert(base.join(seconds(6)) == 0);
 }
 
-int main() {
-	if(false){
-		threads::Scheduler scheduler(1);
-		{
-			shared_ptr<void> garbage = shared_ptr<void>(malloc(1000), ::free);
-			scheduler.schedule("hello", [garbage](){
+struct Data {
+    std::string buffer;
 
-			}, seconds(1));
-		}
-		//scheduler.cancelTask("hello");
-		scheduler.shutdown();
-	}
-	threads::Thread(THREAD_EXECUTE_LATER | THREAD_SAVE_OPERATIONS, [](){
-	}).execute().detach();
-	threads::self::sleep_for(milliseconds(50));
+    Data(std::string buffer) : buffer(std::move(buffer)) {}
+    virtual ~Data() { }
+};
+
+int main() {
+    threads::Mutex mutex;
+    mutex.lock();
+    mutex.lock();
+
+    mutex.unlock();
+    mutex.unlock();
 	return 0;
 }

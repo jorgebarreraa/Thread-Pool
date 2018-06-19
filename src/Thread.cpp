@@ -98,6 +98,7 @@ namespace threads {
     }
 
     void impl::ThreadBase::detach(std::shared_ptr<impl::ThreadBase> selfLock){
+        if (!this->selfLock) return;
         if(!selfLock) selfLock = this->selfLock;
         assert(selfLock.get() == this);
         assert(!this->detached);
@@ -109,6 +110,7 @@ namespace threads {
     }
 
     void impl::ThreadBase::cancel(std::shared_ptr<impl::ThreadBase> selfLock) {
+        if (!this->selfLock) return;
         if (!selfLock) selfLock = this->selfLock;
         assert(selfLock.get() == this);
         if (this->state() != ThreadState::RUNNING) return;

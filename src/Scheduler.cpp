@@ -48,7 +48,7 @@ namespace threads {
         schedulingTask->executor = task;
         schedulingTask->current_task = 0;
         schedulingTask->frequency = frequency;
-
+        schedulingTask->scheduled_execute = high_resolution_clock::now();
         weak_ptr<SchedulerTask> weak = schedulingTask;
         schedulingTask->warpedExecutor = [weak](){
             auto _this = weak.lock();
@@ -56,11 +56,12 @@ namespace threads {
 
             MutexLock _lock(_this->lock);
             try {
-                auto curr = high_resolution_clock::now();
-                if(_this->last_execute + _this->frequency < curr - milliseconds(5)) { //5ms tolerance
-                    curr -= curr - (_this->last_execute + _this->frequency);
+                auto current = high_resolution_clock::now();
+                if(_this->scheduled_execute + _this->frequency * 2 < current) { //We dont want to speed up some things. So just drop all stuff which is behind 2 iterations
+                    //TODO may notify errors?
+                    _this->scheduled_execute = current;
                 }
-                _this->last_execute = high_resolution_clock::now();
+                _this->scheduled_execute = _this->scheduled_execute + _this->frequency;
                 _this->executor();
                 _this->current_task = 0;
             } catch (...) {
@@ -90,7 +91,7 @@ namespace threads {
             }
             task->circlesLeft--;
         }
-        task->current_task = this->_executor->executeLater(task->warpedExecutor, task->last_execute + task->frequency);
+        task->current_task = this->_executor->executeLater(task->warpedExecutor, task->scheduled_execute);
     }
 
     SchedulingTask Scheduler::task(const std::string& name) {

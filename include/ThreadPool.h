@@ -116,12 +116,12 @@ namespace threads {
         std::string name{};
         std::function<void()> executor;
         std::function<void()> warpedExecutor;
-        std::chrono::microseconds frequency;
+        std::chrono::microseconds frequency{};
         size_t circles = 0;
         size_t circlesLeft = 0;
 
         tracking_id current_task = 0;
-        std::chrono::high_resolution_clock::time_point last_execute;
+        std::chrono::high_resolution_clock::time_point scheduled_execute;
     };
     typedef std::shared_ptr<SchedulerTask> SchedulingTask;
 
