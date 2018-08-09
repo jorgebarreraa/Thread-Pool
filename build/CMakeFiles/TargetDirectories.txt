@@ -1,9 +1,0 @@
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/install/strip.dir
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/install.dir
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/install/local.dir
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/ThreadPoolTest.dir
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/ThreadPoolStatic.dir
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/edit_cache.dir
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/rebuild_cache.dir
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/ThreadPool.dir
-/TeaSpeak-Parent/libraries/Thread-Pool/build/CMakeFiles/list_install_components.dir
