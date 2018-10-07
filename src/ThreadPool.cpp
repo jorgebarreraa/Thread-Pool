@@ -240,10 +240,13 @@ namespace threads {
         auto ltask = unique_ptr<impl::LaterTask>(new impl::LaterTask{task, tp});
         auto id = reinterpret_cast<tracking_id>(ltask.get());
 
-        lock_guard<mutex> lock(this->executorLock);
-        this->laterTasks.push_back(std::move(ltask));
-        this->updateNextExecute();
-        this->taskCond.notify_one();
+        {
+            lock_guard<mutex> lock(this->executorLock);
+            this->laterTasks.push_back(std::move(ltask));
+            this->updateNextExecute();
+            this->taskCond.notify_one();
+        }
+        this->updateThreadCount();
         return id;
     }
 
@@ -259,6 +262,7 @@ namespace threads {
                 break;
             }
         }
+        if(!task_lock) return false;
 
         this->updateNextExecute();
         this->taskCond.notify_one(); //I guess we don't need this but i don't care :)

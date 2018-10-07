@@ -137,11 +137,10 @@ struct Data {
 };
 
 int main() {
-    threads::Mutex mutex;
-    mutex.lock();
-    mutex.lock();
-
-    mutex.unlock();
-    mutex.unlock();
+    auto fut = threads::Future<bool>();
+    fut.waitAndGetLater([](bool* result) {
+        cout << "Result: " << result << endl;
+    }, system_clock::now() + seconds(1));
+    threads::self::sleep_for(seconds(2));
 	return 0;
 }

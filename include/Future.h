@@ -49,10 +49,7 @@ namespace threads {
 	                //std::cout << "[Future] Data allocated!" << std::endl;
                 }
 
-                ~FutureHandleData() {
-                    if(!asyncWait.empty())
-                        std::cerr << "[Future] Deleting future handle, but still having some entries which waits task!" << std::endl;
-                }
+                virtual ~FutureHandleData();
 
 		        void triggerWaiters(std::shared_ptr<impl::FutureHandleData>);
 		        void addTimedWaiter(const std::function<void(void*)>&, const std::chrono::system_clock::time_point&);
