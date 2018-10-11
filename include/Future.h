@@ -38,7 +38,7 @@ namespace threads {
         struct FutureHandleData {
             public:
 		        int state = FutureState::WORKING;
-                std::unique_ptr<void, std::function<void(void*)>> result = nullptr;
+                std::unique_ptr<void, std::function<void(void*)>> result;
                 std::string errorMessage;
 
 		        std::mutex lock;
@@ -123,7 +123,7 @@ namespace threads {
                 if(FutureState::isResponseAvailable(_data->state))
                     throw InvalidFutureException("Already have a result!");
 	            //TODO implement deleter
-                _data->result = std::unique_ptr<void, std::function<void(void*)>>((int*) ptr, [](void* ptr) {
+                _data->result = std::unique_ptr<void, std::function<void(void*)>>((void*) ptr, [](void* ptr) {
                     if(!ptr) return;
                     delete (T*) ptr;
                 });

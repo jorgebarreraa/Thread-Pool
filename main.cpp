@@ -140,7 +140,8 @@ int main() {
     auto fut = threads::Future<bool>();
     fut.waitAndGetLater([](bool* result) {
         cout << "Result: " << result << endl;
-    }, system_clock::now() + seconds(1));
+    }/*, system_clock::now() + seconds(1)*/);
     threads::self::sleep_for(seconds(2));
+    fut.executionSucceed(nullptr);
 	return 0;
 }

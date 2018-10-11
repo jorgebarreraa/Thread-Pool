@@ -10,8 +10,7 @@ threads::ThreadPool* impl::waitPool = new threads::ThreadPool(0, 20, "future poo
 void FutureHandleData::triggerWaiters(std::shared_ptr<impl::FutureHandleData> lock) {
 	this->waitCondition.notify_all();
 
-	auto async_copy = this->asyncWait;
-	for(const auto& entry : async_copy) {
+	for(const auto& entry : this->asyncWait) {
 		if(entry.first == 0 || waitPool->cancelExecute(entry.first)) //Still waiting
 			waitPool->execute([lock, entry]() { entry.second(lock->result.get()); });
 	}
@@ -27,6 +26,7 @@ void FutureHandleData::addTimedWaiter(const std::function<void(void*)>& fn, cons
 }
 
 FutureHandleData::~FutureHandleData() {
+    return;
 	this->waitCondition.notify_all();
 
 	for(const auto& entry : this->asyncWait) { //The future has no response/timed out

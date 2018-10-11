@@ -14,6 +14,7 @@
 #include <memory>
 #include <thread>
 #include <mutex>
+#include <functional>
 
 #define THREAD_EXECUTE_LATER    0b00000001
 #define THREAD_DETACHED         0b00000010
@@ -112,7 +113,7 @@ namespace threads {
 
             template<typename Callable, typename... Args>
             explicit Thread(int optionMask, Callable&& fn, Args&&... args) : routine(nullptr) {
-                routine = _M_make_routine(optionMask, std::__bind_simple(std::forward<Callable>(fn), std::forward<Args>(args)...));
+                routine = _M_make_routine(optionMask, std::bind(std::forward<Callable>(fn), std::forward<Args>(args)...));
                 if((routine->optionMask & THREAD_EXECUTE_LATER) == 0) routine->start(routine);
             }
 

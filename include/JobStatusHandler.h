@@ -3,6 +3,7 @@
 #include <mutex>
 #include <memory>
 #include <vector>
+#include <functional>
 
 namespace WolverinDEV {
     struct JobStatusInfo {
