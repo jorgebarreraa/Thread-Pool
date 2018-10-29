@@ -42,7 +42,7 @@ namespace threads {
                 friend class threads::Thread;
             public:
                 explicit ThreadBase(uint8_t opMask) : optionMask(opMask) {}
-                ~ThreadBase() = default;
+                ~ThreadBase();
 
                 thread_id native_handle(){ return _pthread; }
 
