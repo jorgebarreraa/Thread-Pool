@@ -27,7 +27,10 @@ ThreadErrorAction::value threads::fire_error(threads::ThreadError::value type) {
 int Thread::join(const microseconds& timeout) {
     while(routine->_state < ThreadState::RUNNING) std::this_thread::sleep_for(std::chrono::milliseconds(1)); //Should just take a little moment
     if(!(routine->optionMask & THREAD_SAVE_OPERATIONS)) assert(routine->_state == ThreadState::RUNNING);
-    else if(routine->_state != ThreadState::RUNNING) return 0; //Join succeed (Thread already done :D)
+    else if((routine->optionMask & THREAD_DETACHED) > 0) {
+		if(routine->_state == ThreadState::STOPPED) return 0; //Join succeed (Thread already done :D)
+	    return -1; /* thread has been detached! */
+    }
 
 #ifndef WINDOWS
     if(timeout.count() > 0) {
