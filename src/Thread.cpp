@@ -40,9 +40,18 @@ int Thread::join(const microseconds& timeout) {
         if(nanos > 1000000)
             ts.tv_sec += 1;
         ts.tv_nsec = nanos % 1000000;
-        return pthread_timedjoin_np(routine->native_handle(), nullptr, &ts);
-    } else
-        return pthread_join(routine->native_handle(), nullptr);
+        auto result = pthread_timedjoin_np(routine->native_handle(), nullptr, &ts);
+        if(result == 0) {
+        	routine->optionMask |= THREAD_DETACHED; /* we've joined it */
+        }
+        return result;
+    } else {
+		auto result = pthread_join(routine->native_handle(), nullptr);;
+	    if(result == 0) {
+		    routine->optionMask |= THREAD_DETACHED; /* we've joined it */
+	    }
+	    return result;
+    }
 #else
     if(timeout.time_since_epoch().count() > 0) {
         if(timeout <= system_clock::now()) return -1;
@@ -209,7 +218,7 @@ void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
 }
 
 impl::ThreadBase::~ThreadBase() {
-    if(pthread_detach(this->_pthread) != EINVAL) { /* shall be EINVAL else it hasnt be detached! */
+    if(this->_pthread && (this->optionMask & THREAD_DETACHED) == 0 && pthread_detach(this->_pthread) != EINVAL) { /* shall be EINVAL else it hasnt be detached! */
         cerr << prefix << "Deleting thread handle with a still running and not detached thread in it!" << endl;
         auto action = threads::fire_error(ThreadError::HANDLE_DELETE_UNDETACHED);
         if(action == ThreadErrorAction::IGNORE) {
@@ -231,6 +240,7 @@ void impl::ThreadBase::detach(std::shared_ptr<impl::ThreadBase> selfLock){
     this->detached = true;
 
 #ifndef WINDOWS
+	this->optionMask |= THREAD_DETACHED;
     pthread_detach(this->_pthread);
 #endif
 }
