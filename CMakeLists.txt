@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.2)
 project(ThreadPool)
 
 set(CMAKE_BUILD_TYPE Debug)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11 -fpermissive -fPIC")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -fpermissive -fPIC")
 #add_definitions(-DWINDOWS)
 
 set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp src/Scheduler.cpp src/Timer.cpp src/Future.cpp src/Mutex.cpp)
