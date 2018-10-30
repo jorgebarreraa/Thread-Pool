@@ -41,6 +41,12 @@ namespace threads {
         struct ThreadBase {
                 friend class threads::Thread;
             public:
+#ifndef WINDOWS
+                typedef void* thread_argument_t;
+#else
+                typedef DWORD thread_argument_t;
+#endif
+
                 explicit ThreadBase(uint8_t opMask) : optionMask(opMask) {}
                 ~ThreadBase();
 
@@ -58,11 +64,7 @@ namespace threads {
                     return ref._pthread == this->_pthread;
                 }
             private:
-#ifndef WINDOWS
-                static void* threadInvoke(void* ptr);
-#else
-                static DWORD threadInvoke(LPVOID ptr);
-#endif
+                static void* threadInvoke(thread_argument_t);
 
             private:
                 uint8_t optionMask = 0;
@@ -215,4 +217,24 @@ namespace threads {
 
 		extern void detach();
     }
+
+    struct ThreadError {
+        enum value : uint8_t {
+            SPAWN_FAILED,
+            HANDLE_DELETE_UNDETACHED,
+
+            UNSET
+        };
+    };
+    struct ThreadErrorAction {
+        enum value {
+            RAISE,
+            IGNORE,
+            EXCEPTION
+        };
+    };
+
+    typedef std::function<ThreadErrorAction::value(ThreadError::value /* error */)> ThreadErrorHandler;
+    extern bool set_global_error_handler(const ThreadErrorHandler& /* handler */, ThreadError::value /* type */ = ThreadError::UNSET);
+    extern ThreadErrorAction::value fire_error(ThreadError::value);
 }

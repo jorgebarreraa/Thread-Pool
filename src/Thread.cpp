@@ -1,11 +1,28 @@
 #include <thread>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include "../include/Thread.h"
 
 using namespace std;
 using namespace std::chrono;
 using namespace threads;
+
+const auto prefix = "[Thread] ";
+std::map<ThreadError::value, ThreadErrorHandler> _threads_global_error_handlers;
+
+bool threads::set_global_error_handler(const ThreadErrorHandler& handler, ThreadError::value type) {
+    _threads_global_error_handlers[type] = handler;
+    return true;
+}
+
+ThreadErrorAction::value threads::fire_error(threads::ThreadError::value type) {
+    if(_threads_global_error_handlers[type])
+        return _threads_global_error_handlers[type](type);
+    else if(type != ThreadError::UNSET && _threads_global_error_handlers[ThreadError::UNSET])
+        return _threads_global_error_handlers[ThreadError::UNSET](type);
+    return ThreadErrorAction::RAISE;
+}
 
 int Thread::join(const microseconds& timeout) {
     while(routine->_state < ThreadState::RUNNING) std::this_thread::sleep_for(std::chrono::milliseconds(1)); //Should just take a little moment
@@ -101,6 +118,11 @@ inline void process_info(size_t& invoked_threads, size_t& resident_set) {
 }
 #endif
 
+#define STOPPED(this, state) \
+this->_state = ThreadState::STOPPED; \
+this->returnState = (state);\
+this->selfLock = nullptr;\
+
 void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
     selfLock = selfPtr;
     assert(selfLock.get() == this);
@@ -108,7 +130,6 @@ void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
 #ifndef WINDOWS
     auto state = pthread_create(&_pthread, nullptr, impl::ThreadBase::threadInvoke, this);
     if(state != 0 || !_pthread) {
-        auto prefix = "[Thread] ";
         if(errno == ENOMEM) {
             size_t reserved_memory, invoked_threads, thread_size;
             process_info(invoked_threads, reserved_memory);
@@ -144,9 +165,7 @@ void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
             if(state == 0 && _pthread)
                 goto succeeded;
 
-            cerr << prefix << "Failed to create thread even after tree attemps" << endl;
-            cerr << prefix << "Stopping process!" << endl;
-            std::exit(1);
+            cerr << prefix << "Failed to create thread even after tree attempts" << endl;
         } else if(errno == EAGAIN) {
             size_t reserved_memory, invoked_threads;
             process_info(invoked_threads, reserved_memory);
@@ -154,15 +173,23 @@ void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
             cerr << prefix << "Failed to spawn new thread!" << endl;
             cerr << prefix << "Max number of thread exceeded!" << endl;
             cerr << prefix << "Current thread count: " << invoked_threads << endl;
+        } else {
+            cerr << prefix << "Could not spawn new thread. This is fatal! (" << (_pthread ? "Invalid result state" : "Invalid pointer") << ")" << endl;
+            cerr << prefix << "Return code  : " << state << endl;
+            cerr << prefix << "Errno        : " << errno << endl;
+            cerr << prefix << "Errno message: " << strerror(errno) << endl;
+        }
+
+        auto action = threads::fire_error(ThreadError::SPAWN_FAILED);
+        if(action == ThreadErrorAction::IGNORE) {
+            STOPPED(this, 5);
+            return;
+        } else if(action == ThreadErrorAction::EXCEPTION) {
+            __throw_ios_failure("failed to spawn new thread!");
+        } else {
             cerr << prefix << "Stopping process!" << endl;
             std::exit(1);
         }
-
-        cerr << prefix << "Could not spawn new thread. This is fatal! (" << (_pthread ? "Invalid result state" : "Invalid pointer") << ")" << endl;
-        cerr << prefix << "Return code  : " << state << endl;
-        cerr << prefix << "Errno        : " << errno << endl;
-        cerr << prefix << "Errno message: " << strerror(errno) << endl;
-        std::exit(1);
     }
 
     succeeded:
@@ -182,8 +209,17 @@ void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
 }
 
 impl::ThreadBase::~ThreadBase() {
-    if(pthread_detach(this->_pthread) == EINVAL) {
-        cerr << "[Thread] Deleting thread handle with a still running and not detached thread in it!" << endl;
+    if(pthread_detach(this->_pthread) != EINVAL) { /* shall be EINVAL else it hasnt be detached! */
+        cerr << prefix << "Deleting thread handle with a still running and not detached thread in it!" << endl;
+        auto action = threads::fire_error(ThreadError::HANDLE_DELETE_UNDETACHED);
+        if(action == ThreadErrorAction::IGNORE) {
+            return;
+        } else if(action == ThreadErrorAction::EXCEPTION) {
+            __throw_logic_error("thread handle got deleted, but thread isnt detached!");
+        } else {
+            cerr << prefix << "Stopping process!" << endl;
+            std::exit(1);
+        }
     }
 }
 
@@ -212,18 +248,8 @@ void impl::ThreadBase::cancel(std::shared_ptr<impl::ThreadBase> selfLock) {
 }
 
 
-#define STOPPED(state) \
-base->_state = ThreadState::STOPPED; \
-base->returnState = (state);\
-base->selfLock = nullptr;\
-
-#ifndef WINDOWS
-    void* impl::ThreadBase::threadInvoke(void* ptr){
-#else
-
-    DWORD impl::ThreadBase::threadInvoke(LPVOID ptr){
-#endif
-        auto base = (impl::ThreadBase*) ptr;
+    impl::ThreadBase::thread_argument_t impl::ThreadBase::threadInvoke(thread_argument_t argument){
+        auto base = (impl::ThreadBase*) argument;
         try {
             base->_state = ThreadState::RUNNING;
             base->run();
@@ -233,21 +259,21 @@ base->selfLock = nullptr;\
         }
 #ifndef WINDOWS
         catch(const __cxxabiv1::__forced_unwind&){
-            STOPPED(1);
+            STOPPED(base, 1);
             throw;
         }
 #endif
         catch(const std::exception& ex){
             cerr << "std::exception reached thread root. what() -> " << ex.what() << endl;
-            STOPPED(3);
+            STOPPED(base, 3);
             std::rethrow_exception(std::current_exception());
         } catch(const char* ex){
             cerr << "const char* reached thread root. what -> " << ex << endl;
-            STOPPED(4);
+            STOPPED(base, 4);
             std::rethrow_exception(std::current_exception());
         }catch(...){
             cerr << "An unknown exception reached thread root." << endl;
-            STOPPED(2);
+            STOPPED(base, 2);
             std::rethrow_exception(std::current_exception());
         }
 

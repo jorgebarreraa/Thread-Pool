@@ -137,6 +137,19 @@ struct Data {
 };
 
 int main() {
+    /*
+	threads::set_global_error_handler([](auto error) {
+        cerr << "Got thread error " << error << endl;
+	    if(error == threads::ThreadError::SPAWN_FAILED)
+	    	return threads::ThreadErrorAction::RAISE;
+	    else
+            return threads::ThreadErrorAction::IGNORE;
+    });
+     */
+    for(int i = 0; i < 1000000; i++) {
+        cout << i << endl;
+        new threads::Thread([]{ threads::self::sleep_for(seconds(100000)); });
+    }
     auto fut = threads::Future<bool>();
     fut.waitAndGetLater([](bool* result) {
         cout << "Result: " << result << endl;
