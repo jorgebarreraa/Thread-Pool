@@ -2,7 +2,7 @@
 
 #include "Thread.h"
 #include "Future.h"
-#include "Mutex.h"
+#include <mutex>
 #include <condition_variable>
 #include <functional>
 #include <vector>
@@ -99,7 +99,7 @@ namespace threads {
             std::mutex handleCountLock{};
             size_t handingCount = 0;
 
-            Mutex threadLock{};
+            std::recursive_mutex threadLock{};
             std::vector<std::unique_ptr<Thread>> threads{};
             size_t thread_count = 0;
 
@@ -111,7 +111,7 @@ namespace threads {
     struct SchedulerTask {
         SchedulerTask() = default;
         Scheduler* scheduler = nullptr;
-        threads::Mutex lock{};
+            std::recursive_mutex lock{};
 
         std::string name{};
         std::function<void()> executor;
@@ -121,7 +121,7 @@ namespace threads {
         size_t circlesLeft = 0;
 
         tracking_id current_task = 0;
-        std::chrono::high_resolution_clock::time_point scheduled_execute;
+        std::chrono::system_clock::time_point scheduled_execute;
     };
     typedef std::shared_ptr<SchedulerTask> SchedulingTask;
 
@@ -148,7 +148,7 @@ namespace threads {
             std::string name{};
 
             ThreadPool* _executor = nullptr;
-            threads::Mutex tasks_lock{};
+            std::recursive_mutex tasks_lock{};
             std::deque<std::shared_ptr<SchedulerTask>> tasks_pending{};
     };
 #undef sc

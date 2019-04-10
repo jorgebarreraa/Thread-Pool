@@ -4,12 +4,17 @@
 
 #ifndef WINDOWS
     #include <pthread.h>
+    #include <cxxabi.h>
+    #include <zconf.h>
 #else
     #include <windows.h>
+
+    #ifdef IGNORE
+        #undef IGNORE
+    #endif
 #endif
-#include <cxxabi.h>
+
 #include <iostream>
-#include <zconf.h>
 #include <cassert>
 #include <memory>
 #include <thread>
@@ -44,7 +49,7 @@ namespace threads {
 #ifndef WINDOWS
                 typedef void* thread_argument_t;
 #else
-                typedef DWORD thread_argument_t;
+                typedef LPVOID thread_argument_t;
 #endif
 
                 explicit ThreadBase(uint8_t opMask) : optionMask(opMask) {}

@@ -37,7 +37,7 @@ namespace threads {
     ThreadPool::~ThreadPool() {
         this->shutdown();
         {
-            lock_guard<threads::Mutex> l(threadLock);
+            lock_guard<recursive_mutex> l(threadLock);
             for(const auto& thread : this->threads)
                 thread->join();
             this->threads.clear();
@@ -53,7 +53,7 @@ namespace threads {
         }
 
         {
-            lock_guard<threads::Mutex> l(threadLock);
+            lock_guard<recursive_mutex> l(threadLock);
             for(const auto& thread : this->threads)
                 thread->join();
             this->threads.clear();
@@ -65,7 +65,7 @@ namespace threads {
     void ThreadPool::initializeThreads() {
         this->running = true;
 
-        threads::MutexLock lock(threadLock);
+        lock_guard<recursive_mutex> lock(threadLock);
         while (threads.size() < this->thread_count) {
             auto thread = spawnNewThread();
             thread->execute().name(this->thread_prefix + to_string(threads.size()));
@@ -115,10 +115,10 @@ namespace threads {
 
                     if(!this->running) break;
                     if(this->eraseThreads) {
-                        threads::MutexLock l(this->threadLock);
+                        lock_guard<recursive_mutex> l(this->threadLock);
 
                         if(this->threads.size() > this->thread_count) {
-                            thread_id ownThread = pthread_self();
+                            thread_id ownThread = threads::self::id();
                             for(auto it = this->threads.begin(); it != this->threads.end(); it++) {
                                 if(**it == ownThread) {
                                     this->threads.erase(it);
@@ -183,10 +183,15 @@ namespace threads {
                     this->taskFinishCond.notify_all();
                 }
             }
-        } catch (const __cxxabiv1::__forced_unwind&) {
+        } catch(const std::exception& ex) {
+            throw ex; /* as replacement for a may missing unwind handler */
+        }
+#ifndef WIN32
+        catch (const __cxxabiv1::__forced_unwind&) {
             this->threadDied();
             throw;
         }
+#endif
     }
 
     void ThreadPool::threadDied() {
@@ -205,7 +210,7 @@ namespace threads {
 
         {
             bool found = false;
-            threads::MutexLock lock(this->threadLock);
+            lock_guard<recursive_mutex> lock(this->threadLock);
             for(auto it = this->threads.begin(); it != this->threads.end(); it++) {
                 if(**it == ownThread) {
                     name = (*it)->name();
@@ -278,7 +283,7 @@ namespace threads {
     }
 
 	void ThreadPool::updateThreadCount() {
-		threads::MutexLock lock(threadLock);
+		lock_guard<recursive_mutex> lock(threadLock);
 		if(this->laterTasks.size() > this->thread_count)
 			this->increaseThreads(this->laterTasks.size() - this->thread_count);
 	}
@@ -322,12 +327,12 @@ namespace threads {
     }
 
     size_t ThreadPool::threadCount() {
-        threads::MutexLock lock(this->threadLock);
+        lock_guard<recursive_mutex> lock(this->threadLock);
         return this->threads.size();
     }
 
     size_t ThreadPool::increaseThreads(size_t num) {
-        threads::MutexLock lock(this->threadLock);
+        lock_guard<recursive_mutex> lock(this->threadLock);
         this->thread_count += num;
 	    if(this->thread_count > this->max_thread_count)
 		    this->thread_count = this->max_thread_count;
@@ -337,7 +342,7 @@ namespace threads {
     }
 
     size_t ThreadPool::decreaseThreads(size_t num) {
-        threads::MutexLock lock(this->threadLock);
+        lock_guard<recursive_mutex> lock(this->threadLock);
         if(num > this->thread_count) this->thread_count = 0;
         else this->thread_count -= num;
 	    if(this->thread_count < min_thread_count)
@@ -351,14 +356,14 @@ namespace threads {
     }
 
 	void ThreadPool::setThreads(size_t min, size_t max) {
-		threads::MutexLock lock(this->threadLock);
+		lock_guard<recursive_mutex> lock(this->threadLock);
 		this->min_thread_count = min;
 		this->max_thread_count = max;
 		this->updateThreadCount();
 	}
 
     size_t ThreadPool::setThreads(size_t num) {
-        threads::MutexLock lock(this->threadLock);
+        lock_guard<recursive_mutex> lock(this->threadLock);
 		this->min_thread_count = num;
 		this->max_thread_count = num;
         if(num > this->thread_count) this->increaseThreads(num - this->thread_count);

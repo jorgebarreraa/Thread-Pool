@@ -36,7 +36,7 @@ namespace threads {
     }
 
     SchedulingTask Scheduler::schedule(const std::string& name, const std::function<void()> &task, const std::chrono::microseconds& frequency, size_t circles) {
-        MutexLock lock(this->tasks_lock);
+        lock_guard<recursive_mutex> lock(this->tasks_lock);
         if(this->task(name)) return SchedulingTask(nullptr); //Already exists
 
         SchedulingTask schedulingTask = make_shared<SchedulerTask>();
@@ -48,15 +48,15 @@ namespace threads {
         schedulingTask->executor = task;
         schedulingTask->current_task = 0;
         schedulingTask->frequency = frequency;
-        schedulingTask->scheduled_execute = high_resolution_clock::now();
+        schedulingTask->scheduled_execute = system_clock::now();
         weak_ptr<SchedulerTask> weak = schedulingTask;
         schedulingTask->warpedExecutor = [weak](){
             auto _this = weak.lock();
             if(!_this) return;
 
-            MutexLock _lock(_this->lock);
+            lock_guard<recursive_mutex> _lock(_this->lock);
             try {
-                auto current = high_resolution_clock::now();
+                auto current = system_clock::now();
                 if(_this->scheduled_execute + _this->frequency * 2 < current) { //We dont want to speed up some things. So just drop all stuff which is behind 2 iterations
                     //TODO may notify errors?
                     _this->scheduled_execute = current;
@@ -77,7 +77,7 @@ namespace threads {
     }
 
     void Scheduler::executeTask(const std::shared_ptr<SchedulerTask>& task) {
-        MutexLock lock(task->lock);
+        lock_guard<recursive_mutex> lock(task->lock);
 
         if(task->current_task > 0){
             this->_executor->cancelExecute(task->current_task);
@@ -95,7 +95,7 @@ namespace threads {
     }
 
     SchedulingTask Scheduler::task(const std::string& name) {
-        MutexLock lock(this->tasks_lock);
+        lock_guard<recursive_mutex> lock(this->tasks_lock);
         for(const auto& entry : this->tasks_pending)
             if(entry->name == name) return entry;
         return nullptr;
@@ -104,7 +104,7 @@ namespace threads {
     bool Scheduler::cancelTask(const std::string& name) {
         std::shared_ptr<SchedulerTask> task;
         {
-            MutexLock lock(this->tasks_lock);
+            lock_guard<recursive_mutex> lock(this->tasks_lock);
             for(const auto& entry : this->tasks_pending)
                 if(entry->name == name) {
                     task = entry;
@@ -113,7 +113,7 @@ namespace threads {
                 }
             if(!task) return false;
         }
-        MutexLock lock(task->lock);
+        lock_guard<recursive_mutex> lock(task->lock);
         if(task->current_task){
             this->_executor->cancelExecute(task->current_task);
             task->current_task = 0;
@@ -122,7 +122,7 @@ namespace threads {
     }
 
     void Scheduler::shutdown() {
-        MutexLock lock(this->tasks_lock);
+        lock_guard<recursive_mutex> lock(this->tasks_lock);
         this->tasks_pending.clear();
         this->_executor->shutdown();
 

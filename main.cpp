@@ -44,7 +44,7 @@ void testThreadPool(){
 void testFuture(){
     threads::Future<long> future;
     Thread([future](){
-        usleep(1000);
+        threads::self::sleep_for(milliseconds(100));
         future.executionSucceed(2);
     });
 
@@ -64,7 +64,7 @@ void testLasterExecute() {
 
     for(int index = 0; index < 20; index++)
         _pool.execute([](){
-            usleep(100 * 1000);
+            threads::self::sleep_for(milliseconds(100));
             cout << "Executed!" << endl;
         });
 
@@ -101,12 +101,6 @@ void testLasterExecute() {
 
 void testScheduler() {
     threads::Scheduler scheduler(4);
-
-    threads::Mutex lock;
-    {
-        threads::Mutex* x = nullptr;
-        threads::MutexLock xy(x);
-    }
 
     int index = 0;
     scheduler.schedule("test", [&scheduler, &index](){
@@ -146,15 +140,17 @@ int main() {
             return threads::ThreadErrorAction::IGNORE;
     });
      */
+    /*
     for(int i = 0; i < 1000000; i++) {
         cout << i << endl;
         new threads::Thread([]{ threads::self::sleep_for(seconds(100000)); });
     }
+     */
     auto fut = threads::Future<bool>();
     fut.waitAndGetLater([](bool* result) {
-        cout << "Result: " << result << endl;
+        cout << "Result: " << *result << endl;
     }/*, system_clock::now() + seconds(1)*/);
     threads::self::sleep_for(seconds(2));
-    fut.executionSucceed(nullptr);
+    fut.executionSucceed(new bool(1));
 	return 0;
 }

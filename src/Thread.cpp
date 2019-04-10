@@ -25,7 +25,8 @@ ThreadErrorAction::value threads::fire_error(threads::ThreadError::value type) {
 }
 
 int Thread::join(const microseconds& timeout) {
-    while(routine->_state < ThreadState::RUNNING) std::this_thread::sleep_for(std::chrono::milliseconds(1)); //Should just take a little moment
+    while(routine->_state < ThreadState::RUNNING)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1)); //Should just take a little moment
     if(!(routine->optionMask & THREAD_SAVE_OPERATIONS)) assert(routine->_state == ThreadState::RUNNING);
     else if((routine->optionMask & THREAD_DETACHED) > 0) {
 		if(routine->_state == ThreadState::STOPPED) return 0; //Join succeed (Thread already done :D)
@@ -56,12 +57,15 @@ int Thread::join(const microseconds& timeout) {
 	    return result;
     }
 #else
-    if(timeout.time_since_epoch().count() > 0) {
-        if(timeout <= system_clock::now()) return -1;
+    if(timeout.count() > 0) {
         auto state = WaitForSingleObject(routine->threadHandle, duration_cast<milliseconds>(timeout).count());
         //TODO test result state?
-        while(system_clock::now() < timeout){
-            if(routine->_state > ThreadState::RUNNING) return 0;
+        auto begin = system_clock::now();
+        while(system_clock::now() - begin < timeout){
+            if(routine->_state > ThreadState::RUNNING)
+                return 0;
+            this_thread::yield();
+            /* Uhh that could be better! */
         }
         return state;
     } else {
@@ -210,7 +214,7 @@ void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
         this->targetName.clear();
     }
 #else
-    threadHandle = CreateThread(nullptr, 0, threadInvoke, this, 0, &_pthread);
+    threadHandle = CreateThread(nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(threadInvoke), this, 0, &_pthread);
     if(!threadHandle) {
         cerr << "coult not create new thread" << endl;
     }
@@ -221,13 +225,17 @@ void impl::ThreadBase::start(const std::shared_ptr<impl::ThreadBase> &selfPtr) {
 }
 
 impl::ThreadBase::~ThreadBase() {
-    if(this->_pthread && (this->optionMask & THREAD_DETACHED) == 0 && pthread_detach(this->_pthread) != EINVAL) { /* shall be EINVAL else it hasnt be detached! */
+    if(this->_pthread && (this->optionMask & THREAD_DETACHED) == 0) {
+#ifndef WIN32
+        if(pthread_detach(this->_pthread) == EINVAL) /* shall be EINVAL else it hasnt be detached! */
+            return;
+#endif
         cerr << prefix << "Deleting thread handle with a still running and not detached thread in it!" << endl;
         auto action = threads::fire_error(ThreadError::HANDLE_DELETE_UNDETACHED);
         if(action == ThreadErrorAction::IGNORE) {
             return;
         } else if(action == ThreadErrorAction::EXCEPTION) {
-            __throw_logic_error("thread handle got deleted, but thread isnt detached!");
+            throw std::logic_error("thread handle got deleted, but thread isn't detached!");
         } else {
             cerr << prefix << "Stopping process!" << endl;
             std::exit(1);
@@ -299,7 +307,8 @@ void impl::ThreadBase::cancel(std::shared_ptr<impl::ThreadBase> selfLock) {
 
 void self::detach() {
 #ifdef WINDOWS
-    #error "Not implemented for windows"
+    cerr << "Could not detach a thread on windows!" << endl;
+    //#error "Not implemented for windows"
 #else
     pthread_detach(pthread_self());
 #endif
