@@ -271,32 +271,34 @@ void impl::ThreadBase::cancel(std::shared_ptr<impl::ThreadBase> selfLock) {
 
     impl::ThreadBase::thread_argument_t impl::ThreadBase::threadInvoke(thread_argument_t argument){
         auto base = (impl::ThreadBase*) argument;
-        try {
+        //try {
             base->_state = ThreadState::RUNNING;
             base->run();
             base->_state = ThreadState::STOPPED;
             base->returnState = 0;
             base->selfLock = nullptr;
-        }
+        //}
+	    /*
 #ifndef WINDOWS
-        catch(const __cxxabiv1::__forced_unwind&){
-            STOPPED(base, 1);
-            throw;
-        }
+		catch(const __cxxabiv1::__forced_unwind&){
+			STOPPED(base, 1);
+			throw;
+		}
 #endif
-        catch(const std::exception& ex){
-            cerr << "std::exception reached thread root. what() -> " << ex.what() << endl;
-            STOPPED(base, 3);
-            std::rethrow_exception(std::current_exception());
-        } catch(const char* ex){
-            cerr << "const char* reached thread root. what -> " << ex << endl;
-            STOPPED(base, 4);
-            std::rethrow_exception(std::current_exception());
-        }catch(...){
-            cerr << "An unknown exception reached thread root." << endl;
-            STOPPED(base, 2);
-            std::rethrow_exception(std::current_exception());
-        }
+		catch(const std::exception& ex){
+			cerr << "std::exception reached thread root. what() -> " << ex.what() << endl;
+			STOPPED(base, 3);
+			std::rethrow_exception(std::current_exception());
+		} catch(const char* ex){
+			cerr << "const char* reached thread root. what -> " << ex << endl;
+			STOPPED(base, 4);
+			std::rethrow_exception(std::current_exception());
+		}catch(...){
+			cerr << "An unknown exception reached thread root." << endl;
+			STOPPED(base, 2);
+			std::rethrow_exception(std::current_exception());
+		}
+		*/
 
 #ifndef WINDOWS
         return nullptr;
