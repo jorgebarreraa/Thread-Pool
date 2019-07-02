@@ -52,6 +52,8 @@ set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h include/Future
 add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
 add_library(${PROJECT_NAME}Static STATIC ${SOURCES} ${HEADERS})
 
+target_link_libraries(${PROJECT_NAME} rt)
+
 # Install library
 install(TARGETS ${PROJECT_NAME} DESTINATION ${CMAKE_INSTALL_PREFIX}/lib)
 install(TARGETS ${PROJECT_NAME}Static DESTINATION ${CMAKE_INSTALL_PREFIX}/lib)
