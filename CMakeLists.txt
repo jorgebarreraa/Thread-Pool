@@ -52,15 +52,17 @@ set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h include/Future
 add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
 add_library(${PROJECT_NAME}Static STATIC ${SOURCES} ${HEADERS})
 
-target_link_libraries(${PROJECT_NAME} rt)
-
 # Install library
 install(TARGETS ${PROJECT_NAME} DESTINATION ${CMAKE_INSTALL_PREFIX}/lib)
 install(TARGETS ${PROJECT_NAME}Static DESTINATION ${CMAKE_INSTALL_PREFIX}/lib)
 install(FILES ${HEADERS} DESTINATION include/${PROJECT_NAME})
 
 #Create test
-add_executable(${PROJECT_NAME}Test ${HEADERS} ${SOURCES} main.cpp)
-if(NOT WIN32)
-    target_link_libraries(${PROJECT_NAME}Test pthread dl)
+option(BUILD_TESTS "Build tests/examples" OFF)
+if(BUILD_TESTS)
+    add_executable(${PROJECT_NAME}Test ${HEADERS} ${SOURCES} main.cpp)
+    target_link_libraries(${PROJECT_NAME}Test rt)
+    if(NOT WIN32)
+        target_link_libraries(${PROJECT_NAME}Test pthread dl)
+    endif()
 endif()
