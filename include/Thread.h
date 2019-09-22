@@ -108,8 +108,6 @@ namespace threads {
 
             explicit Thread(nullptr_t) : routine(nullptr) {}
 
-            Thread(Thread& ref) : routine(ref.routine) { }
-
             Thread(const Thread& ref) : routine(ref.routine) { }
 
             Thread(Thread&& mov) : routine(mov.routine) { }
