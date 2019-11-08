@@ -106,7 +106,7 @@ namespace threads {
 				auto next = this->task_list_head;
 				if(next->time_point > now) {
 					this->executor_waiting++;
-					this->task_cv.wait_for(t_lock, next->time_point - now, cv_predicate);
+					this->task_cv.wait_until(t_lock, next->time_point, cv_predicate);
 					this->executor_waiting--;
 					now = chrono::system_clock::now();
 				}
@@ -207,11 +207,13 @@ namespace threads {
 		    if(!this->task_list_head) {
 			    /* no tasks at all, creating new queue */
 			    assert(this->task_count == 0);
+			    assert(this->task_list_tail_now == nullptr);
+
 			    this->task_list_head = task;
 		    } else {
 		    	/* get the right spot for the task and append it */
 		    	auto head = this->task_list_tail_now ? this->task_list_tail_now : this->task_list_head;
-		    	while(head->next && head->time_point < tp)
+		    	while(head->next && head->next->time_point < tp)
 				    head = head->next;
 
 		    	task->next = head->next;

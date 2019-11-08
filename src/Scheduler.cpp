@@ -50,7 +50,7 @@ namespace threads {
         schedulingTask->frequency = frequency;
         schedulingTask->scheduled_execute = system_clock::now();
         weak_ptr<SchedulerTask> weak = schedulingTask;
-        schedulingTask->warpedExecutor = [weak](){
+        schedulingTask->warpedExecutor = [weak]{
             auto _this = weak.lock();
             if(!_this) return;
 

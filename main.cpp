@@ -62,13 +62,13 @@ void testLasterExecute() {
         cout << "needed time: " << duration_cast<milliseconds>(end - start).count() << endl;
     }, -1);
 
-    auto taskA = _pool.executeLater([start](){
+    auto taskA = _pool.executeLater([start]{
         cout << "Later A!" << endl;
         auto end = system_clock::now();
         cout << "needed time 1: " << duration_cast<milliseconds>(end - start).count() << endl;
     }, system_clock::now() + seconds(2));
 
-    _pool.executeLater([start](){
+    _pool.executeLater([start]{
         cout << "Later B!" << endl;
         auto end = system_clock::now();
         cout << "needed time 4: " << duration_cast<milliseconds>(end - start).count() << endl;
@@ -85,14 +85,29 @@ void testLasterExecute() {
 }
 
 void testScheduler() {
-    threads::Scheduler scheduler(4);
+    threads::Scheduler scheduler{1};
 
     int index = 0;
-    scheduler.schedule("test", [&scheduler, &index](){
-        cout << "executed " << index << endl;
+	auto start = system_clock::now();
+    scheduler.schedule("test", [&scheduler, &index, start](){
+        cout << "executed 0:" << index << ": " << duration_cast<milliseconds>(system_clock::now() - start).count() << endl;
         index++;
-    }, seconds(1), 5);
+    }, milliseconds(500), 5);
 
+	scheduler.schedule("test1", [&scheduler, &index, start](){
+		cout << "executed 1:" << index << ": " << duration_cast<milliseconds>(system_clock::now() - start).count() << endl;
+		index++;
+	}, milliseconds(500), 5);
+
+	scheduler.schedule("test2", [&scheduler, &index, start](){
+		cout << "executed 2:" << index << ": " << duration_cast<milliseconds>(system_clock::now() - start).count() << endl;
+		index++;
+	}, milliseconds(1000), 5);
+
+	scheduler.schedule("test3", [&scheduler, &index, start](){
+		cout << "executed 3:" << index << ": " << duration_cast<milliseconds>(system_clock::now() - start).count() << endl;
+		index++;
+	}, milliseconds(500), 5);
 	this_thread::sleep_for(chrono::seconds{10});
 }
 
@@ -119,7 +134,9 @@ int main() {
         new threads::Thread([]{ threads::self::sleep_for(seconds(100000)); });
     }
      */
-	testThreadPool();
+	//testThreadPool();
+	//testLasterExecute();
+	testScheduler();
 
 	return 0;
 }
