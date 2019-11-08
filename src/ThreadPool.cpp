@@ -86,12 +86,13 @@ namespace threads {
     }
 
     void ThreadPool::threadExecutor() {
-        auto cv_predicate = [&]{
-		    return this->task_list_head != nullptr || !this->running || this->eraseThreads;
-	    };
-
 	    chrono::system_clock::time_point now{};
 	    bool unregister_self{false};
+
+	    impl::PoolTask* waiting_task{nullptr};
+	    auto cv_predicate = [&]{
+		    return this->task_list_head != waiting_task || !this->running || this->eraseThreads;
+	    };
 		while(true) {
 			unique_lock t_lock{this->task_lock};
 			if(unregister_self) {
@@ -106,6 +107,7 @@ namespace threads {
 				auto next = this->task_list_head;
 				if(next->time_point > now) {
 					this->executor_waiting++;
+					waiting_task = next;
 					this->task_cv.wait_until(t_lock, next->time_point, cv_predicate);
 					this->executor_waiting--;
 					now = chrono::system_clock::now();
@@ -113,7 +115,9 @@ namespace threads {
 			} else {
 				if(!this->task_list_head) {
 					/* No tasks left */
-					static chrono::seconds thread_timeout{60};
+					static chrono::seconds thread_timeout{5};
+					waiting_task = nullptr;
+
 					this->executor_waiting++;
 					if(!this->task_cv.wait_for(t_lock, thread_timeout, cv_predicate))
 						unregister_self = true;
