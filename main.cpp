@@ -2,50 +2,35 @@
 #include <atomic>
 #include <utility>
 #include "include/ThreadPool.h"
-#include "include/Timer.h"
-//#include "include/Debug.h"
+#include "include/ThreadHelper.h"
 
 using namespace std;
 using namespace std::chrono;
 using namespace threads;
-
-
-void testThread(){
-    cout << "Hello world :)" << endl;
-    Thread thread([](){
-        //std::this_thread::sleep_for(seconds(1));
-        cout << "done" << endl;
-        cout << "Hello world :)" << endl;
-        // dbg::fail("test", "test");
-    });
-
-    auto start = system_clock::now();
-    cout << " join state -> " << thread.join() << endl;
-    auto end = system_clock::now();
-    cout << "Required time -> " << duration_cast<microseconds>(end - start).count() << endl;
-}
 
 void testThreadPool(){
     ThreadPool _pool{1};
 
     std::atomic<int> executeCount{0};
     auto start = system_clock::now();
-    for(int index = 0; index < 20; index++)
-        _pool.execute([&executeCount](){
-            executeCount++;
-        });
+    for(int index = 0; index < 10000; index++) {
+	    _pool.execute([&executeCount]{
+		    executeCount++;
+	    });
+    }
 
-    _pool.wait_for();
+    //_pool.wait_for();
+	_pool.wait_for();
     _pool.shutdown();
     cout << "end -> " << duration_cast<microseconds>(system_clock::now() - start).count() << endl;
     cout << "count -> " << executeCount << endl;
 }
 
-void testFuture(){
+void testFuture() {
     threads::Future<long> future;
-    Thread([future](){
-        threads::self::sleep_for(milliseconds(100));
-        future.executionSucceed(2);
+    std::thread([future]{
+    	this_thread::sleep_for(chrono::milliseconds{100});
+	    future.executionSucceed(2);
     });
 
 	long def = 3;
@@ -64,7 +49,7 @@ void testLasterExecute() {
 
     for(int index = 0; index < 20; index++)
         _pool.execute([](){
-            threads::self::sleep_for(milliseconds(100));
+	        this_thread::sleep_for(chrono::milliseconds{100});
             cout << "Executed!" << endl;
         });
 
@@ -108,19 +93,7 @@ void testScheduler() {
         index++;
     }, seconds(1), 5);
 
-    threads::self::sleep_for(seconds(10));
-}
-
-void testJoinTimeouit() {
-	threads::Thread base([](){ threads::self::sleep_for(seconds(10)); });
-
-	auto beg = system_clock::now();
-	assert(base.join(seconds(6)) == ETIMEDOUT);
-	auto end = system_clock::now();
-
-	assert(end - beg > seconds(5) && end - beg < seconds(7));
-
-    assert(base.join(seconds(6)) == 0);
+	this_thread::sleep_for(chrono::seconds{10});
 }
 
 struct Data {
@@ -146,11 +119,7 @@ int main() {
         new threads::Thread([]{ threads::self::sleep_for(seconds(100000)); });
     }
      */
-    auto fut = threads::Future<bool>();
-    fut.waitAndGetLater([](bool* result) {
-        cout << "Result: " << *result << endl;
-    }/*, system_clock::now() + seconds(1)*/);
-    threads::self::sleep_for(seconds(2));
-    fut.executionSucceed(new bool(1));
+	testThreadPool();
+
 	return 0;
 }

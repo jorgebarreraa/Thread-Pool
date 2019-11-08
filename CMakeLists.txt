@@ -45,7 +45,7 @@ macro(configure_msvc_runtime)
 endmacro()
 configure_msvc_runtime()
 
-set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp src/Scheduler.cpp src/Timer.cpp src/Future.cpp src/Mutex.cpp)
+set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp src/Scheduler.cpp src/Timer.cpp src/Future.cpp src/Mutex.cpp src/ThreadHelper.cpp)
 set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h include/Future.h include/JobStatusHandler.h include/Timer.h)
 
 # Create shared library

@@ -105,11 +105,8 @@ namespace threads {
     class Thread {
         public:
             Thread() = delete;
-
             explicit Thread(nullptr_t) : routine(nullptr) {}
-
             Thread(const Thread& ref) : routine(ref.routine) { }
-
             Thread(Thread&& mov) : routine(mov.routine) { }
 
             ~Thread(){

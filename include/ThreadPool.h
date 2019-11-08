@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Thread.h"
 #include "Future.h"
 #include <mutex>
 #include <condition_variable>
@@ -8,6 +7,8 @@
 #include <vector>
 #include <deque>
 #include <map>
+#include <thread>
+#include <atomic>
 
 #define sc std::chrono
 namespace threads {
@@ -16,19 +17,19 @@ namespace threads {
     using TypedThreadPoolTask = std::function<_Ret()>;
 
     namespace impl {
-        struct LaterTask {
-            LaterTask(const ThreadPoolTask &task, const sc::system_clock::time_point &time_point) : task(task), time_point(time_point) {}
+    	struct PoolTask {
+		    PoolTask* next{nullptr};
 
-            const ThreadPoolTask task;
-            const sc::system_clock::time_point time_point;
-        };
+		    ThreadPoolTask task{};
+		    std::chrono::system_clock::time_point time_point{};
+    	};
     }
 
     typedef uintptr_t tracking_id;
     class ThreadPool {
         public:
-            explicit ThreadPool(size_t numThreads, const std::string& thread_prefix = "pool executor ");
-		    explicit ThreadPool(size_t min_thread, size_t max_thread, const std::string& thread_prefix = "pool executor ");
+            explicit ThreadPool(size_t numThreads, std::string  thread_prefix = "pool executor ");
+		    explicit ThreadPool(size_t min_thread, size_t max_thread, std::string  thread_prefix = "pool executor ");
 
             ThreadPool(ThreadPool&) = delete;
             ThreadPool(ThreadPool&&) = delete;
@@ -65,11 +66,7 @@ namespace threads {
 
             template <typename _Per,typename _CLock>
             bool wait_for(sc::duration<_Per, _CLock> duration){ return wait_for(sc::system_clock::now() + duration); };
-            bool wait_for(sc::system_clock::time_point until = sc::system_clock::time_point());
-
-            size_t executingThreads();
-            size_t waitingTasks();
-            size_t executingTasks();
+            bool wait_for(const std::chrono::system_clock::time_point& until = sc::system_clock::time_point());
 
             size_t threadCount();
             size_t setThreads(size_t);
@@ -78,10 +75,7 @@ namespace threads {
             size_t decreaseThreads(size_t num = 1);
         private:
             void initializeThreads();
-            std::unique_ptr<Thread> spawnNewThread();
             void threadExecutor();
-            void threadDied();
-            void updateNextExecute();
 		    void updateThreadCount();
 
             std::string thread_prefix{};
@@ -89,18 +83,20 @@ namespace threads {
             bool eraseThreads = false;
 
             std::mutex executorLock{};
-            std::mutex taskFinishLock{};
-            std::condition_variable taskCond{};
-            std::condition_variable taskFinishCond{};
-            std::deque<ThreadPoolTask> tasks{};
-            std::deque<std::unique_ptr<impl::LaterTask>> laterTasks{};
-            sc::system_clock::time_point nextExecute{};
 
-            std::mutex handleCountLock{};
-            size_t handingCount = 0;
+            std::mutex task_lock{};
+            std::condition_variable task_cv{};
+            size_t task_count{0};
+            size_t executor_waiting{0}; /* number of executors waiting for a task. (locked by task_lock) */
+
+		    impl::PoolTask* task_list_head{nullptr};
+		    impl::PoolTask* task_list_tail_now{nullptr}; /* pointer to the last element which will be scheduled instant */
+
+		    size_t trigger_finish_cv{0};
+		    std::condition_variable finish_cv{};
 
             std::recursive_mutex threadLock{};
-            std::vector<std::unique_ptr<Thread>> threads{};
+            std::vector<std::thread> threads{};
             size_t thread_count = 0;
 
             size_t min_thread_count = 1;

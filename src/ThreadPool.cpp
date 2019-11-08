@@ -1,5 +1,8 @@
 #include "../include/ThreadPool.h"
+#include "../include/ThreadHelper.h"
 #include <algorithm>
+#include <memory>
+#include <utility>
 
 #ifdef WINDOWS
     #include <windows.h>
@@ -26,304 +29,256 @@ inline bool operator>(const timespec &a, const timespec &b) {
 }
 
 namespace threads {
-    ThreadPool::ThreadPool(size_t numThreads, const std::string& thread_prefix) : thread_count(numThreads), max_thread_count(numThreads), min_thread_count(numThreads), thread_prefix(thread_prefix) {
+    ThreadPool::ThreadPool(size_t numThreads, std::string  thread_prefix) : thread_count(numThreads), max_thread_count(numThreads), min_thread_count(numThreads), thread_prefix(std::move(thread_prefix)) {
         this->initializeThreads();
     }
 
-	ThreadPool::ThreadPool(size_t min_thread, size_t max_thread, const std::string &thread_prefix) : thread_count(min_thread), max_thread_count(max_thread), min_thread_count(min_thread), thread_prefix(thread_prefix) {
+	ThreadPool::ThreadPool(size_t min_thread, size_t max_thread, std::string thread_prefix) : thread_count(min_thread), max_thread_count(max_thread), min_thread_count(min_thread), thread_prefix(std::move(thread_prefix)) {
         this->initializeThreads();
 	}
 
     ThreadPool::~ThreadPool() {
         this->shutdown();
-        {
-            lock_guard<recursive_mutex> l(threadLock);
-            for(const auto& thread : this->threads)
-                thread->join();
-            this->threads.clear();
-        }
     }
 
     void ThreadPool::shutdown() {
         {
-            lock_guard<mutex> lock(this->executorLock);
+        	/* We need here the task lock because else we might get in trouble wit the eraseThreads variable */
+            lock_guard<mutex> lock{this->task_lock};
             if(!this->running) return;
+
+            this->eraseThreads = false;
             this->running = false;
-            taskCond.notify_all();
+            task_cv.notify_all();
         }
 
-        {
-            lock_guard<recursive_mutex> l(threadLock);
-            for(const auto& thread : this->threads)
-                thread->join();
-            this->threads.clear();
-        }
-		this->tasks.clear();
-		this->laterTasks.clear();
+	    {
+		    lock_guard<recursive_mutex> l{this->threadLock};
+		    for(auto& thread : this->threads)
+			    threads::save_join(thread);
+
+		    this->threads.clear();
+	    }
+
+	    {
+		    lock_guard lock{this->task_lock};
+		    auto head = this->task_list_head;
+		    while(head) {
+		    	auto task = head;
+		    	head = head->next;
+		    	delete task;
+		    }
+
+		    this->task_list_head = nullptr;
+		    this->task_list_tail_now = nullptr;
+	    }
     }
 
     void ThreadPool::initializeThreads() {
         this->running = true;
 
-        lock_guard<recursive_mutex> lock(threadLock);
+        lock_guard<recursive_mutex> lock{this->threadLock};
         while (threads.size() < this->thread_count) {
-            auto thread = spawnNewThread();
-            thread->execute().name(this->thread_prefix + to_string(threads.size()));
+            std::thread thread{std::bind(&ThreadPool::threadExecutor, this)};
+            threads::name(thread, this->thread_prefix + to_string(threads.size()));
             threads.push_back(std::move(thread));
         }
     }
 
-    unique_ptr<Thread> ThreadPool::spawnNewThread() {
-        return unique_ptr<Thread>(new Thread(THREAD_EXECUTE_LATER | THREAD_DETACHED | THREAD_SAVE_OPERATIONS, &ThreadPool::threadExecutor, this));
-    }
-
-    class WorkingHandler {
-        public:
-            WorkingHandler(std::mutex &mutex, size_t &counter) : mutex(mutex), counter(counter) {
-                lock_guard<std::mutex> l(this->mutex);
-                counter++;
-            }
-
-            ~WorkingHandler(){
-                lock_guard<std::mutex> l(this->mutex);
-                counter--;
-            }
-        private:
-            std::mutex& mutex;
-            size_t& counter;
-    };
-
     void ThreadPool::threadExecutor() {
-	    system_clock::time_point last_used = system_clock::now();
-        try {
-            { //Notify everything because this could be a respawned thread (after a forced_unwind)
-                lock_guard<mutex> lock(this->taskFinishLock);
-                this->taskFinishCond.notify_all();
-            }
+        auto cv_predicate = [&]{
+		    return this->task_list_head != nullptr || !this->running || this->eraseThreads;
+	    };
 
-            while (this->running) {
-                ThreadPoolTask task{};
-                {
-                    unique_lock<mutex> lock(this->executorLock);
-                    system_clock::time_point execTimeout = this->nextExecute;
-	                if(execTimeout.time_since_epoch().count() == 0)
-		                execTimeout = system_clock::now() + minutes(1);
+	    chrono::system_clock::time_point now{};
+	    bool unregister_self{false};
+		while(true) {
+			unique_lock t_lock{this->task_lock};
+			if(unregister_self) {
+				//We've finished a task
+				if(this->trigger_finish_cv > 0)
+					this->finish_cv.notify_all();
+				unregister_self = false;
+			}
+			now = chrono::system_clock::now();
+			if(!this->task_list_tail_now && this->task_list_head) {
+				/* Wait for the next task to be done */
+				auto next = this->task_list_head;
+				if(next->time_point > now) {
+					this->executor_waiting++;
+					this->task_cv.wait_for(t_lock, next->time_point - now, cv_predicate);
+					this->executor_waiting--;
+					now = chrono::system_clock::now();
+				}
+			} else {
+				if(!this->task_list_head) {
+					/* No tasks left */
+					static chrono::seconds thread_timeout{60};
+					this->executor_waiting++;
+					if(!this->task_cv.wait_for(t_lock, thread_timeout, cv_predicate))
+						unregister_self = true;
+					this->executor_waiting--;
+					now = chrono::system_clock::now();
+				}
+			}
 
-                    if(execTimeout > system_clock::now())
-                        this->taskCond.wait_until(lock, execTimeout, [&](){ return !this->running || this->eraseThreads || !this->tasks.empty() || (execTimeout != this->nextExecute && this->nextExecute.time_since_epoch().count() > 0); });
+			if(!this->running)
+				break;
 
+			if(unregister_self || this->eraseThreads) {
+				lock_guard thread_lock{this->threadLock};
+				if(this->threads.size() > this->min_thread_count) {
+					auto this_id = this_thread::get_id();
+					std::thread this_thread{};
+					auto index = std::find_if(this->threads.begin(), this->threads.end(), [this_id](const std::thread& t) { return t.get_id() == this_id; });
+					if(index == this->threads.end()) {
+						cerr << "Missing own thread within thread pool!" << endl;
+					} else {
+						this_thread = std::move(*index);
+						this->threads.erase(index);
+					}
 
-                    if(!this->running) break;
-                    if(this->eraseThreads) {
-                        lock_guard<recursive_mutex> l(this->threadLock);
+					/* resources will be freed */
+					this_thread.detach();
+					break;
+				}
 
-                        if(this->threads.size() > this->thread_count) {
-                            thread_id ownThread = threads::self::id();
-                            for(auto it = this->threads.begin(); it != this->threads.end(); it++) {
-                                if(**it == ownThread) {
-                                    this->threads.erase(it);
-                                    break;
-                                }
-                            }
-                            threads::self::detach();
-	                        this->eraseThreads = this->threads.size() > this->thread_count;
-							break;
-                        }
-                    }
+				unregister_self = false;
+			}
 
-                    if(!this->tasks.empty()) {
-                        task = std::move(this->tasks.front());
-                        this->tasks.pop_front();
-                    } else {
-                        bool hasFound = false;
-                        for(const auto& entry : this->laterTasks){ //No reference cause we removing the client from the list!
-                            if(entry->time_point <= system_clock::now()) {
-                                task = entry->task;
+			if(!this->task_list_head) //If we've no head then we got some kind of wakeup call
+				continue;
 
-                                auto found = find(this->laterTasks.begin(), this->laterTasks.end(), entry);
-                                if(found == this->laterTasks.end()) {
-                                    std::cerr << "Invalid later task found!" << std::endl;
-                                } else {
-                                    this->laterTasks.erase(found);
-                                }
+			auto task = this->task_list_head;
+			if(task->time_point > now)
+				continue; //We're not yet ready to schedule this task
 
-                                this->updateNextExecute();
-                                this->taskCond.notify_one();
-                                hasFound = true;
-                                break;
-                            }
-                        }
-                        if(!hasFound){
-	                        if(system_clock::now() - last_used > minutes(1)) {
-		                        if(this->thread_count > this->min_thread_count) {
-			                        this->thread_count--;
-			                        this->eraseThreads = true;
-		                        }
-	                        }
-                            this->updateNextExecute();
-                            continue; //Continue loop (no tasks)
-                        }
-                    }
-                }
+			this->task_count--;
+			this->task_list_head = task->next;
+			if(!task->next || task->next->time_point.time_since_epoch().count() == 0)
+				this->task_list_tail_now = nullptr; /* we've no more "now" tasks */
 
-                {
-                    WorkingHandler worker(this->handleCountLock, this->handingCount);
-                    try {
-                        task(); //Execute task
-                    } catch(const std::exception& ex) {
-                        std::cerr << "ThreadPool >> Having an exception while executing a task. (What: " << ex.what() << ")" << std::endl;
-                    } catch (...){
-                        std::cerr << "ThreadPool >> Having an unknown exception while executing a task" << std::endl;
-                    }
-	                last_used = system_clock::now();
-                }
+			t_lock.unlock();
 
-                {
-                    lock_guard<mutex> lock(this->taskFinishLock);
-                    this->taskFinishCond.notify_all();
-                }
-            }
-        } catch(const std::exception& ex) {
-            throw ex; /* as replacement for a may missing unwind handler */
-        }
-#ifndef WIN32
-        catch (const __cxxabiv1::__forced_unwind&) {
-            this->threadDied();
-            throw;
-        }
-#endif
-    }
+			task->task();
+			delete task;
 
-    void ThreadPool::threadDied() {
-        {
-            lock_guard<mutex> lock(this->executorLock);
-            if (!this->running) return;
-        }
-
-        std::string name;
-        thread_id ownThread =
-#ifndef WINDOWS
-        pthread_self();
-#else
-        GetCurrentThreadId();
-#endif
-
-        {
-            bool found = false;
-            lock_guard<recursive_mutex> lock(this->threadLock);
-            for(auto it = this->threads.begin(); it != this->threads.end(); it++) {
-                if(**it == ownThread) {
-                    name = (*it)->name();
-                    this->threads.erase(it);
-                    found = true;
-                    break;
-                }
-            }
-            if(!found) {
-                cerr << "[ThreadPool] A thread died without a valid thread handle!" << endl;
-            }
-        }
-        //std::cout << "Thread: " << name << " died! Recreating this one" << std::endl;
-        auto thread = spawnNewThread();
-        thread->name(name).execute();
-        this->threadLock.lock();
-        this->threads.push_back(std::move(thread));
-        this->threadLock.unlock();
+			unregister_self = true; /* We've finished a task. Notify everyone for task finish if they want */
+		}
     }
 
     bool ThreadPool::execute(const ThreadPoolTask& fn) {
-        lock_guard<mutex> lock(this->executorLock);
-        tasks.push_back(fn);
-        this->taskCond.notify_one();
+    	static chrono::system_clock::time_point _now{};
+	    {
+		    auto task = new impl::PoolTask{nullptr, fn, _now};
 
-	    if(this->handingCount + this->tasks.size() > this->thread_count)
-		    this->increaseThreads(1);
+		    std::lock_guard lock{this->task_lock};
+		    if(!this->task_list_head) {
+		    	/* no tasks at all, creating new queue */
+		    	assert(this->task_count == 0);
+
+		    	this->task_list_head = task;
+		    	this->task_list_tail_now = task;
+		    } else if(this->task_list_tail_now) {
+		    	/* appending to the "now" tasks */
+				task->next = this->task_list_tail_now->next;
+			    this->task_list_tail_now->next = task;
+			    this->task_list_tail_now = task;
+		    } else {
+		    	/* prepending to the timed tasks */
+			    task->next = this->task_list_head;
+
+			    this->task_list_head = task;
+			    this->task_list_tail_now = task;
+		    }
+		    this->task_count++;
+
+		    if(this->executor_waiting == 0)
+			    this->increaseThreads(1);
+	    }
+        this->task_cv.notify_one(); /* let somebody execute that job! */
         return true;
     }
 
-    tracking_id ThreadPool::executeLater(const ThreadPoolTask& task, const std::chrono::system_clock::time_point& tp) {
-        auto ltask = unique_ptr<impl::LaterTask>(new impl::LaterTask{task, tp});
-        auto id = reinterpret_cast<tracking_id>(ltask.get());
+    tracking_id ThreadPool::executeLater(const ThreadPoolTask& fn, const std::chrono::system_clock::time_point& tp) {
+	    auto task = new impl::PoolTask{nullptr, fn, tp};
+	    {
+		    std::lock_guard lock{this->task_lock};
+		    if(!this->task_list_head) {
+			    /* no tasks at all, creating new queue */
+			    assert(this->task_count == 0);
+			    this->task_list_head = task;
+		    } else {
+		    	/* get the right spot for the task and append it */
+		    	auto head = this->task_list_tail_now ? this->task_list_tail_now : this->task_list_head;
+		    	while(head->next && head->time_point < tp)
+				    head = head->next;
 
-        {
-            lock_guard<mutex> lock(this->executorLock);
-            this->laterTasks.push_back(std::move(ltask));
-            this->updateNextExecute();
-            this->taskCond.notify_one();
-        }
+		    	task->next = head->next;
+		    	head->next = task;
+		    }
+		    this->task_count++;
+	    }
+	    //FIXME: What if we have this queue: T1, T2, T3. We've somebody waiting for T1 and T3. T1 get scheduled and needs long. Nobody is waiting for 2!
+	    //"Hot fix": Let update everbody
+	    this->task_cv.notify_all(); /* let somebody wait that job! */
+
+        auto id = reinterpret_cast<tracking_id>(task);
         this->updateThreadCount();
         return id;
     }
 
     bool ThreadPool::cancelExecute(tracking_id ptr) {
-        auto task = reinterpret_cast<impl::LaterTask *>(ptr);
+        auto task = reinterpret_cast<impl::PoolTask *>(ptr);
 
-        lock_guard<mutex> lock(this->executorLock);
-		unique_ptr<impl::LaterTask> task_lock;
-        for(auto it = this->laterTasks.begin(); it != this->laterTasks.end(); it++) {
-            if(it->get() == task) {
-                task_lock = std::move(*it);
-                this->laterTasks.erase(it);
-                break;
-            }
-        }
-        if(!task_lock) return false;
+        lock_guard<mutex> lock(this->task_lock);
+	    impl::PoolTask* head{nullptr}, *prv_head{nullptr};
+	    if(this->task_list_tail_now) {
+	    	prv_head = this->task_list_tail_now;
+	    	head = prv_head->next;
+	    } else if(this->task_list_head) {
+	    	head = this->task_list_head;
+	    }
+	    while(head && head != task) {
+			prv_head = head;
+		    head = head->next;
+	    }
+	    if(!head) return false; /* task not found */
+	    if(prv_head) {
+	    	prv_head->next = head->next;
+	    } else {
+	    	this->task_list_head = head->next;
+	    }
 
-        this->updateNextExecute();
-        this->taskCond.notify_one(); //I guess we don't need this but i don't care :)
+	    delete head;
+        this->task_cv.notify_all(); /* ensure somebody listens for the new update */
         return true;
     }
 
-    void ThreadPool::updateNextExecute() {
-        time_point<system_clock> closest;
-        for(const auto& entry : this->laterTasks)
-            if(closest > entry->time_point || closest.time_since_epoch().count() == 0)
-                closest = entry->time_point;
-        this->nextExecute = closest.time_since_epoch().count() == 0 && !this->laterTasks.empty() ? system_clock::time_point() + seconds(1) : closest;
-    }
-
 	void ThreadPool::updateThreadCount() {
-		lock_guard<recursive_mutex> lock(threadLock);
-		if(this->laterTasks.size() > this->thread_count)
-			this->increaseThreads(this->laterTasks.size() - this->thread_count);
+    	lock_guard t_lock{this->task_lock};
+    	if(this->task_count > this->threads.size())
+		    this->increaseThreads(this->task_count - this->threads.size());
 	}
 
-    bool ThreadPool::wait_for(std::chrono::time_point<std::chrono::system_clock> until) {
+    bool ThreadPool::wait_for(const std::chrono::system_clock::time_point& until) {
         if(until.time_since_epoch().count() != 0) {
-            unique_lock<mutex> lock(this->taskFinishLock);
-            return this->taskFinishCond.wait_until(lock, until, [&](){
-                lock_guard<mutex> l(this->executorLock);
-                if(!this->running) return true;
-
-                lock_guard<mutex> l2(this->handleCountLock);
-                return this->tasks.empty() && this->laterTasks.empty() && this->handingCount == 0;
+            unique_lock<mutex> lock(this->task_lock);
+            this->trigger_finish_cv++;
+            auto state = this->finish_cv.wait_until(lock, until, [&]{
+            	return this->task_list_head == nullptr && this->threads.size() == this->executor_waiting;
             });
+            this->trigger_finish_cv--;
+            return state;
         } else {
-            unique_lock<mutex> lock(this->taskFinishLock);
-            this->taskFinishCond.wait(lock, [&](){
-                lock_guard<mutex> l(this->executorLock);
-                if(!this->running) return true;
-
-                lock_guard<mutex> l2(this->handleCountLock);
-                return this->tasks.empty() && this->laterTasks.empty() && this->handingCount == 0;
-            });
-            return true;
+	        unique_lock<mutex> lock(this->task_lock);
+	        this->trigger_finish_cv++;
+	        this->finish_cv.wait(lock, [&]{
+		        return this->task_list_head == nullptr && this->threads.size() == this->executor_waiting;
+	        });
+	        this->trigger_finish_cv--;
+	        return true;
         }
-    }
-
-    size_t ThreadPool::executingTasks() {
-        lock_guard<mutex> l(this->handleCountLock);
-        return this->handingCount;
-    }
-
-    size_t ThreadPool::executingThreads() {
-        lock_guard<mutex> l(this->executorLock);
-        return this->threads.size();
-    }
-
-    size_t ThreadPool::waitingTasks() {
-        lock_guard<mutex> l(this->executorLock);
-        return this->tasks.size();
     }
 
     size_t ThreadPool::threadCount() {
@@ -349,9 +304,7 @@ namespace threads {
 		    this->thread_count = min_thread_count;
 
         this->eraseThreads = true;
-	    {
-		    this->taskCond.notify_all();
-	    }
+        this->task_cv.notify_all();
         return this->thread_count;
     }
 

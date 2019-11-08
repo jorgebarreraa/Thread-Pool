@@ -8,7 +8,6 @@
 #include <condition_variable>
 #include <map>
 #include <deque>
-#include "Thread.h"
 #include "Mutex.h"
 
 #define EASY_DEBUG_SHARED_PTR
@@ -55,7 +54,7 @@ namespace threads {
 		        void addTimedWaiter(const std::function<void(void*)>&, const std::chrono::system_clock::time_point&);
         };
 
-	    extern ThreadPool* waitPool;
+        extern std::unique_ptr<ThreadPool> wait_pool;
     }
 
 
