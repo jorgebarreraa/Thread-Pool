@@ -109,7 +109,8 @@ namespace threads {
 				if(next->time_point > now) {
 					this->executor_waiting++;
 					waiting_task = next;
-					this->task_cv.wait_until(t_lock, next->time_point, cv_predicate);
+					auto next_timestamp = next->time_point; /* needs to be copied in case the next task gets deleted */
+					this->task_cv.wait_until(t_lock, next_timestamp, cv_predicate);
 					this->executor_waiting--;
 					now = chrono::system_clock::now();
 				}
