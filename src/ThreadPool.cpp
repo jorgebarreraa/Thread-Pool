@@ -260,6 +260,7 @@ namespace threads {
 	    	this->task_list_head = head->next;
 	    }
 
+	    this->task_count--;
 	    delete head;
         this->task_cv.notify_all(); /* ensure somebody listens for the new update */
         return true;
