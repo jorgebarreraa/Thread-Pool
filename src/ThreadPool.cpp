@@ -159,8 +159,12 @@ namespace threads {
 
 			this->task_count--;
 			this->task_list_head = task->next;
-			if(!task->next || task->next->time_point.time_since_epoch().count() == 0)
-				this->task_list_tail_now = nullptr; /* we've no more "now" tasks */
+			if(task == this->task_list_tail_now) {
+				if(task->next && task->next->time_point.time_since_epoch().count() == 0)
+					this->task_list_tail_now = task->next;
+				else
+					this->task_list_tail_now = nullptr;
+			}
 
 			t_lock.unlock();
 
