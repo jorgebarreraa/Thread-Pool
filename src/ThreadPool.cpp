@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <memory>
 #include <utility>
+#include <cassert>
+#include <iostream>
 
 #ifdef WINDOWS
     #include <windows.h>

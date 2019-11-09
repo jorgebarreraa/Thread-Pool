@@ -3,7 +3,7 @@
 #include <system_error>
 
 #ifdef WIN32
-
+    #include <Windows.h>
 #else
 	#include <pthread.h>
 #endif
@@ -56,7 +56,12 @@ bool threads::save_join(std::thread &thread, bool rd) {
 
 bool threads::timed_join(std::thread &thread, const std::chrono::nanoseconds &timeout) {
 #ifdef WIN32
-	#error "Implement me!"
+	auto result = WaitForSingleObject(thread.native_handle(), std::chrono::floor<std::chrono::milliseconds>(timeout).count());
+	if(result != 0)
+	    return false;
+	if(thread.joinable())
+	    thread.join();
+	return result;
 #else
 	struct timespec ts{};
 	if (clock_gettime(CLOCK_REALTIME, &ts) == -1)
