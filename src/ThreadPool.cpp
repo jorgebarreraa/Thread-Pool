@@ -71,6 +71,7 @@ namespace threads {
 
 		    this->task_list_head = nullptr;
 		    this->task_list_tail_now = nullptr;
+		    this->task_count = 0;
 	    }
     }
 
