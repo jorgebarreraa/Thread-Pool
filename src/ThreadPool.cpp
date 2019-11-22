@@ -225,11 +225,17 @@ namespace threads {
 		    } else {
 		    	/* get the right spot for the task and append it */
 		    	auto head = this->task_list_tail_now ? this->task_list_tail_now : this->task_list_head;
-		    	while(head->next && head->next->time_point < tp)
-				    head = head->next;
+		    	if(head->time_point > tp) {
+		    		assert(!this->task_list_tail_now || tp.time_since_epoch().count() == 0); /* now tasks have a timepoint of zero */
+		    		task->next = this->task_list_head;
+				    this->task_list_head = task;
+		    	} else {
+				    while(head->next && head->next->time_point < tp)
+					    head = head->next;
 
-		    	task->next = head->next;
-		    	head->next = task;
+				    task->next = head->next;
+				    head->next = task;
+		    	}
 		    }
 		    this->task_count++;
 	    }

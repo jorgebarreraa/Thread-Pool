@@ -87,8 +87,16 @@ void testLasterExecute() {
 void testScheduler() {
     threads::Scheduler scheduler{1};
 
-    int index = 0;
 	auto start = system_clock::now();
+    for(int i = 1; i < 10; i++) {
+	    scheduler.schedule("test_" + to_string(i), [&scheduler, start, i]{
+	    	auto diff = duration_cast<milliseconds>(system_clock::now() - start).count();
+	    	if(diff % (100 * i) != 0) {
+	    		std::cout << "Time diff: " << (diff % (100 * i)) << "\n";
+	    	}
+	    }, milliseconds(100 * i), 50);
+    }
+    int index = 0;
     scheduler.schedule("test", [&scheduler, &index, start](){
         cout << "executed 0:" << index << ": " << duration_cast<milliseconds>(system_clock::now() - start).count() << endl;
         index++;
@@ -107,8 +115,8 @@ void testScheduler() {
 	scheduler.schedule("test3", [&scheduler, &index, start](){
 		cout << "executed 3:" << index << ": " << duration_cast<milliseconds>(system_clock::now() - start).count() << endl;
 		index++;
-	}, milliseconds(500), 5);
-	this_thread::sleep_for(chrono::seconds{10});
+	}, milliseconds(500));
+	this_thread::sleep_for(chrono::seconds{1000});
 }
 
 struct Data {
