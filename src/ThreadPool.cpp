@@ -104,14 +104,14 @@ namespace threads {
 					this->finish_cv.notify_all();
 				unregister_self = false;
 			}
-			now = chrono::system_clock::now();
+			now = chrono::system_clock::now() + chrono::microseconds{5}; /* pretend that we're needing 5us for our logic */
 			if(!this->task_list_tail_now && this->task_list_head) {
 				/* Wait for the next task to be done */
 				auto next = this->task_list_head;
 				if(next->time_point > now) {
 					this->executor_waiting++;
 					waiting_task = next;
-					auto next_timestamp = next->time_point; /* needs to be copied in case the next task gets deleted */
+					std::chrono::system_clock::time_point next_timestamp{next->time_point}; /* needs to be copied in case the next task gets deleted */
 					this->task_cv.wait_until(t_lock, next_timestamp, cv_predicate);
 					this->executor_waiting--;
 					now = chrono::system_clock::now();
