@@ -1,0 +1,7 @@
+C:/Users/idsm/TeaSpeak/client/third_party/Thread-Pool/cmake-build-debug/CMakeFiles/ThreadPool.dir
+C:/Users/idsm/TeaSpeak/client/third_party/Thread-Pool/cmake-build-debug/CMakeFiles/rebuild_cache.dir
+C:/Users/idsm/TeaSpeak/client/third_party/Thread-Pool/cmake-build-debug/CMakeFiles/ThreadPoolStatic.dir
+C:/Users/idsm/TeaSpeak/client/third_party/Thread-Pool/cmake-build-debug/CMakeFiles/install/local.dir
+C:/Users/idsm/TeaSpeak/client/third_party/Thread-Pool/cmake-build-debug/CMakeFiles/install.dir
+C:/Users/idsm/TeaSpeak/client/third_party/Thread-Pool/cmake-build-debug/CMakeFiles/edit_cache.dir
+C:/Users/idsm/TeaSpeak/client/third_party/Thread-Pool/cmake-build-debug/CMakeFiles/list_install_components.dir

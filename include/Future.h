@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <map>
 #include <deque>
+#include <functional>
 #include "Mutex.h"
 
 #define EASY_DEBUG_SHARED_PTR

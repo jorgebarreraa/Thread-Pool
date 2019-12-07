@@ -1,12 +1,6 @@
 #pragma once
 
-#ifdef WINDOWS
-    #define STRINGIZE_HELPER(x) #x
-    #define STRINGIZE(x) STRINGIZE_HELPER(x)
-    #define WARNING(desc) message(__FILE__ "(" STRINGIZE(__LINE__) ") : Warning: " #desc)
-
-    #pragma WARNING("Mutex isn't supported on Windows")
-#else
+#ifndef WINDOWS
 #include <cxxabi.h>
 #include <pthread.h>
 #include <iostream>
@@ -203,5 +197,4 @@ namespace threads {
 	typedef try_lock_guard<threads::Mutex> MutexTryLock;
     typedef negated_lock_guard<threads::Mutex> NegatedMutexLock;
 }
-
 #endif
