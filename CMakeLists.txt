@@ -49,7 +49,7 @@ set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp src/Sched
 set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h include/Future.h include/JobStatusHandler.h include/Timer.h include/ThreadHelper.h)
 
 # Create shared library
-add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS})
+add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS} include/future2.h main_futur2.cpp)
 add_library(${PROJECT_NAME}Static STATIC ${SOURCES} ${HEADERS})
 
 # Install library
@@ -64,5 +64,11 @@ if(BUILD_TESTS)
     target_link_libraries(${PROJECT_NAME}Test rt)
     if(NOT WIN32)
         target_link_libraries(${PROJECT_NAME}Test pthread dl)
+    endif()
+
+
+    add_executable(${PROJECT_NAME}TestF2 ${HEADERS} ${SOURCES} main_futur2.cpp src/future2.cpp)
+    if(NOT WIN32)
+        target_link_libraries(${PROJECT_NAME}TestF2 pthread dl rt)
     endif()
 endif()

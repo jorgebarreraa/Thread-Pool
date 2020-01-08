@@ -10,7 +10,6 @@
 #include <thread>
 #include <atomic>
 
-#define sc std::chrono
 namespace threads {
     typedef std::function<void()> ThreadPoolTask;
     template <typename _Ret>
@@ -50,11 +49,11 @@ namespace threads {
             }
 
 
-            tracking_id executeLater(const ThreadPoolTask&, const sc::system_clock::time_point&);
+            tracking_id executeLater(const ThreadPoolTask&, const std::chrono::system_clock::time_point&);
             bool cancelExecute(tracking_id);
 
             template <typename T>
-            Future<T> executeLater(const TypedThreadPoolTask<T>& fn, const sc::system_clock::time_point& time_point) {
+            Future<T> executeLater(const TypedThreadPoolTask<T>& fn, const std::chrono::system_clock::time_point& time_point) {
                 Future<T> result;
                 if(!executeLater([result, fn](){
                     result.executionSucceed(fn());
@@ -65,8 +64,8 @@ namespace threads {
             void shutdown();
 
             template <typename _Per,typename _CLock>
-            bool wait_for(sc::duration<_Per, _CLock> duration){ return wait_for(sc::system_clock::now() + duration); };
-            bool wait_for(const std::chrono::system_clock::time_point& until = sc::system_clock::time_point());
+            bool wait_for(std::chrono::duration<_Per, _CLock> duration){ return wait_for(std::chrono::system_clock::now() + duration); };
+            bool wait_for(const std::chrono::system_clock::time_point& until = std::chrono::system_clock::time_point());
 
             size_t threadCount();
             size_t setThreads(size_t);

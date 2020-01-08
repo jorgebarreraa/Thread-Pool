@@ -17,7 +17,9 @@
     #define STRINGIZE(x) STRINGIZE_HELPER(x)
     #define WARNING(desc) message(__FILE__ "(" STRINGIZE(__LINE__) ") : Warning: " #desc)
 
+#ifndef __THREADS_NO_WARN_WINDOWS
     #pragma WARNING("threads::Thread is deprecated. Used std::thread!")
+#endif
 #endif
 
 #include <iostream>

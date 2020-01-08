@@ -2,6 +2,8 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+
+#define __THREADS_NO_WARN_WINDOWS
 #include "../include/Thread.h"
 
 using namespace std;
@@ -58,7 +60,7 @@ int Thread::join(const microseconds& timeout) {
     }
 #else
     if(timeout.count() > 0) {
-        auto state = WaitForSingleObject(routine->threadHandle, duration_cast<milliseconds>(timeout).count());
+        auto state = WaitForSingleObject(routine->threadHandle, (DWORD) duration_cast<milliseconds>(timeout).count());
         //TODO test result state?
         auto begin = system_clock::now();
         while(system_clock::now() - begin < timeout){
@@ -235,7 +237,8 @@ impl::ThreadBase::~ThreadBase() {
         if(action == ThreadErrorAction::IGNORE) {
             return;
         } else if(action == ThreadErrorAction::EXCEPTION) {
-            throw std::logic_error("thread handle got deleted, but thread isn't detached!");
+            std::cerr << prefix << "thread handle got deleted, but thread isn't detached!" << std::endl;
+            std::terminate();
         } else {
             cerr << prefix << "Stopping process!" << endl;
             std::exit(1);

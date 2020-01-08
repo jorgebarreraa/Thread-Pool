@@ -1,13 +1,11 @@
 #include "../include/ThreadPool.h"
 #include "../include/ThreadHelper.h"
 #include <algorithm>
-#include <memory>
 #include <utility>
 #include <cassert>
 #include <iostream>
 
 #ifdef WINDOWS
-    #include <windows.h>
     #include <excpt.h>
 #endif
 
