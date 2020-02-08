@@ -45,11 +45,11 @@ macro(configure_msvc_runtime)
 endmacro()
 configure_msvc_runtime()
 
-set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp src/Scheduler.cpp src/Timer.cpp src/Future.cpp src/Mutex.cpp src/ThreadHelper.cpp)
+set(SOURCES src/ThreadPool.cpp src/JobStatusHandler.cpp src/Thread.cpp src/Scheduler.cpp src/Timer.cpp src/Future.cpp src/Mutex.cpp src/ThreadHelper.cpp src/future2.cpp)
 set(HEADERS include/ThreadPool.h include/Thread.h include/Mutex.h include/Future.h include/JobStatusHandler.h include/Timer.h include/ThreadHelper.h)
 
 # Create shared library
-add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS} include/future2.h main_futur2.cpp)
+add_library(${PROJECT_NAME} SHARED ${SOURCES} ${HEADERS}  main_futur2.cpp)
 add_library(${PROJECT_NAME}Static STATIC ${SOURCES} ${HEADERS})
 
 # Install library
@@ -67,7 +67,7 @@ if(BUILD_TESTS)
     endif()
 
 
-    add_executable(${PROJECT_NAME}TestF2 ${HEADERS} ${SOURCES} main_futur2.cpp src/future2.cpp)
+    add_executable(${PROJECT_NAME}TestF2 ${HEADERS} ${SOURCES} main_futur2.cpp)
     if(NOT WIN32)
         target_link_libraries(${PROJECT_NAME}TestF2 pthread dl rt)
     endif()
