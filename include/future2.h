@@ -128,7 +128,6 @@ namespace threads {
             template <typename T, typename Deleter, typename Allocator>
             /* stack storage */
             struct storage_t<T, Deleter, Allocator, typename std::enable_if<!is_heap_allocated<T>::value, void>::type> {
-                template <typename T>
                 union aligned_storage {
                     unsigned char dummy;
                     std::remove_cv_t<T> value;
@@ -138,7 +137,7 @@ namespace threads {
                 };
 
                 bool constructed{false};
-                aligned_storage<T> internal{};
+                aligned_storage internal{};
 
                 T* data_ptr() { return &this->internal.value; }
                 const T* data_ptr() const { return &this->internal.value; }
@@ -184,7 +183,7 @@ namespace threads {
             template <typename Unit>
             [[nodiscard]] bool wait_for(const std::chrono::duration<Unit>& duration) const {
                 auto ref_self = this->shared_from_this();
-                if(!this->running()) return;
+                if(!this->running()) return true;
 
                 std::unique_lock lock{this->mutex};
                 return this->cv.wait_for(lock, duration, [&]{
@@ -195,7 +194,7 @@ namespace threads {
             template <typename Unit, typename Clock>
             [[nodiscard]] bool wait_until(const std::chrono::time_point<Unit, Clock>& timeout) const {
                 auto ref_self = this->shared_from_this();
-                if(!this->running()) return;
+                if(!this->running()) return true;
 
                 std::unique_lock lock{this->mutex};
                 return this->cv.wait_until(lock, timeout, [&]{
@@ -293,8 +292,8 @@ namespace threads {
 
     template <typename T, typename Deleter, typename Allocator>
     class execution_handle {
-        template <typename T, typename Deleter, typename Allocator>
-        friend execution_handle<T, Deleter, Allocator> make_execution_handle(later_callback_invokation::value_t);
+        template <typename _T, typename _Deleter, typename _Allocator>
+        friend execution_handle<_T, _Deleter, _Allocator> make_execution_handle(later_callback_invokation::value_t);
     public:
         void valid() const {return !!this->_future; }
 

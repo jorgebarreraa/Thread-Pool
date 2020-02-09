@@ -1,5 +1,6 @@
 #include "include/future2.h"
 
+#include <thread>
 #include <iostream>
 #include <typeinfo>
 
