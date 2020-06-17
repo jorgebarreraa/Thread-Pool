@@ -80,9 +80,14 @@ namespace threads {
 
         lock_guard<recursive_mutex> lock{this->threadLock};
         while (threads.size() < this->thread_count) {
-            std::thread thread{std::bind(&ThreadPool::threadExecutor, this)};
-            threads::name(thread, this->thread_prefix + to_string(threads.size()));
-            threads.push_back(std::move(thread));
+            try {
+                std::thread thread{std::bind(&ThreadPool::threadExecutor, this)};
+                threads::name(thread, this->thread_prefix + to_string(threads.size()));
+                threads.push_back(std::move(thread));
+            } catch (std::exception& ex) {
+                std::cerr << "[CRITICAL] Failed to spawn thread pool thread! Spawned " << threads.size() << " of " << this->thread_count << ". Aborting spawning." << std::endl;
+                break;
+            }
         }
     }
 

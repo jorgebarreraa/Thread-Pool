@@ -4,7 +4,7 @@
 using namespace threads;
 using namespace threads::impl;
 
-std::unique_ptr<ThreadPool> impl::wait_pool{std::make_unique<threads::ThreadPool>(0, 20, "future pool")};
+std::unique_ptr<ThreadPool> impl::wait_pool{std::make_unique<threads::ThreadPool>(0, 3, "future pool")};
 
 void FutureHandleData::triggerWaiters(std::shared_ptr<impl::FutureHandleData> lock) {
 	this->waitCondition.notify_all();
