@@ -32,7 +32,31 @@ namespace threads {
         Type* operator()(Type&& ref){ return new Type(std::forward<Type&&>(ref)); }
     };
 
-    class InvalidFutureException;
+    class InvalidFutureException : public std::runtime_error {
+        public:
+            explicit InvalidFutureException(const std::string &message) : InvalidFutureException(message.c_str(), message.length()){}
+            explicit InvalidFutureException(const char* message, size_t length = 0) : runtime_error("unexpected state") {
+                if(length == 0) length = strlen(message);
+                this->message = (char*) malloc(length);
+                memcpy(this->message, message, length);
+
+                std::string fullMessage = std::string() + "Invalid future state! (" + message + ")";
+                this->whatMessage = (char*) malloc(fullMessage.length());
+                memcpy(this->whatMessage, fullMessage.c_str(), fullMessage.length());
+            }
+
+            ~InvalidFutureException() override {
+                free(message);
+                free(whatMessage);
+            }
+
+            const char* what() const throw() override {
+                return whatMessage;
+            }
+        private:
+            char* message;
+            char* whatMessage;
+    };
 
     namespace impl {
         struct FutureHandleData {
@@ -131,7 +155,7 @@ namespace threads {
 	            _data->triggerWaiters(this->_data);
             }
 
-            void executionSucceed(nullptr_t) const {
+            void executionSucceed(std::nullptr_t) const {
 	            std::lock_guard<std::mutex> lock(_data->lock);
                 if(FutureState::isResponseAvailable(_data->state)) throw InvalidFutureException("Already having a result!");
                 _data->state = FutureState::SUCCESS;
@@ -255,30 +279,4 @@ namespace threads {
     };
 
 #undef TIMEOUT
-
-    class InvalidFutureException : public std::runtime_error {
-        public:
-            explicit InvalidFutureException(const std::string &message) : InvalidFutureException(message.c_str(), message.length()){}
-            explicit InvalidFutureException(const char* message, size_t length = 0) : runtime_error("unexpected state") {
-                if(length == 0) length = strlen(message);
-                this->message = (char*) malloc(length);
-                memcpy(this->message, message, length);
-
-                std::string fullMessage = std::string() + "Invalid future state! (" + message + ")";
-                this->whatMessage = (char*) malloc(fullMessage.length());
-                memcpy(this->whatMessage, fullMessage.c_str(), fullMessage.length());
-            }
-
-            ~InvalidFutureException() override {
-                free(message);
-                free(whatMessage);
-            }
-
-            const char* what() const throw() override {
-                return whatMessage;
-            }
-        private:
-            char* message;
-            char* whatMessage;
-    };
 }
